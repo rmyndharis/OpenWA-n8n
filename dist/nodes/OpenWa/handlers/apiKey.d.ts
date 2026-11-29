@@ -1,5 +1,6 @@
 import type { IExecuteFunctions } from 'n8n-workflow';
 import type { RequestSpec } from './types';
+export declare const API_KEY_CAPABILITIES: string[];
 /**
  * API-key administration.
  *

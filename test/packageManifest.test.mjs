@@ -45,9 +45,9 @@ test('the credential authenticates with X-API-Key and tests against an endpoint 
   const [credentialFile] = manifest.n8n.credentials;
   const credential = load(credentialFile);
   assert.deepEqual(Object.keys(credential.authenticate.properties.headers), ['X-API-Key']);
-  assert.equal(credential.test.request.method, 'GET');
+  assert.equal(credential.test.request.method, 'POST');
   // /api/health is public on the server and accepts any key, so a test against it can never fail.
-  assert.equal(credential.test.request.url, '/api/sessions');
+  assert.equal(credential.test.request.url, '/api/auth/validate');
   for (const file of manifest.n8n.nodes) {
     const names = load(file).description.credentials.map((entry) => entry.name);
     assert.ok(names.includes(credential.name), `${file} must ask for the ${credential.name} credential`);

@@ -61,7 +61,7 @@ Create an **OpenWA API** credential. Both nodes share it.
 | **Server URL** | URL of your OpenWA server, without a trailing slash or `/api`. Defaults to `http://localhost:2785` for a local server; behind a reverse proxy, use its public URL (for example `https://wa.example.com`). Use HTTPS in production. |
 | **API Key** | API key from your OpenWA dashboard. Sent as the `X-API-Key` header. |
 
-The credential is validated with an authenticated `GET /api/sessions` request, so an invalid API key fails the test.
+The credential is validated with an authenticated `POST /api/auth/validate` request, so an invalid API key fails the test. On OpenWA 0.33.0 or later, this self-check also accepts a key blocked from `sessions:read`; it does not require access to the session list. IP and chat restrictions still apply.
 
 ### Roles and key restrictions
 
@@ -71,7 +71,11 @@ The role of your API key decides what a workflow may do. The server enforces it,
 - **OPERATOR:** sends, webhook management and writes in general. These reads need OPERATOR as well and answer `403` to a VIEWER key: Session > Get QR, Contact > Check Exists and Get LID, Group > Get Invite Code, Template > Get and List, Automation Rule > Get and List, Webhook > Get, List and List All, and System > Search.
 - **ADMIN:** API key operations other than Validate, Webhook > Get Delivery Failures and Redrive Delivery Failures, proxy operations (Session > Get Proxy on server ≥ 0.32.0, Session > Update Proxy, and Session > Create when a Proxy URL is set), and the server-wide System reads Get Settings, Get Stats Overview, Get Message Stats and Get Audit Log.
 
-A `403` can also mean an IP, session or chat restriction. **API Key > Validate** reports the credential's role and engine; it refuses keys restricted with `allowedChats`.
+A `403` can also mean an IP, session or chat restriction, or a capability blocked by `deniedPermissions` (server ≥ 0.33.0). **API Key > Validate** reports the credential's role and engine, plus its blocked capabilities on 0.33.0 or later; it refuses keys restricted with `allowedChats`.
+
+**Blocked capabilities (server ≥ 0.33.0).** API Key > Create and Update expose **Denied Permissions**, all 47 capabilities the server supports. Blocks are independent of the role and scopes. Leave the field out to preserve an existing blocklist on Update. To remove all blocks, remove the Denied Permissions field and enable **Clear Denied Permissions**. Empty selections, missing values and expressions that resolve to an empty list are refused rather than silently broadening access. A restricted admin inherits its blocks when creating keys and cannot remove those blocks from keys it updates or change its own blocklist.
+
+A key blocked from `sessions:read` can still pass the credential test and send messages if its role, scopes and other blocks allow it. Its Session dropdown returns `403`, so supply a session UUID through an expression. Trigger registration requires `webhooks:read`, `webhooks:write` and `messages:read`, plus the capabilities for its selected events (for example `sessions:pair` for `session.qr`); a wildcard subscription requires every event capability. The server refuses registration if the key blocks one of these capabilities.
 
 **Per-key scoping.** The server enforces each key's `allowedIps` and `allowedSessions`.
 
@@ -656,7 +660,13 @@ The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessio
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.32.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `0be1e960d52741befca89cc6b985f6a634c38553`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.33.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `ec81103a29c669e3983b84dc15d94ddf1325e6a7`.
+
+### OpenWA 0.33.0 behavior
+
+- Sends can be stored under the contact ID WhatsApp resolves rather than the Chat ID submitted. Use Contact > Check Exists to obtain the resolved ID for subsequent history reads and `allowedChats`; rows stored before the upgrade retain their existing chat ID.
+- A revoke withdraws pending message and edit deliveries. An API delete or an edit updates pending deliveries, so a deleted message can arrive as a `type: "revoked"` placeholder with an empty body. Workflows should not assume every queued message event will still be delivered with its original content.
+- Database failures can return `503`. Failed requests remain errors in the node; retry sends with the same Idempotency Key rather than generating a new key for each attempt.
 
 ### Operation floors
 
@@ -676,7 +686,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 26 events of v0.32.0, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 26 events of v0.33.0, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -688,6 +698,7 @@ A few **optional fields** need a server newer than the badge. They are opt-in, s
 
 | Field | Where | Needs |
 | ----- | ----- | ----- |
+| **Denied Permissions / Clear Denied Permissions** | API Key > Create / Update (Clear: Update only) | server ≥ 0.33.0 |
 | **Idempotency Key** | Message > Click Button | server ≥ 0.32.0 |
 | **Link Preview (Config Fields)** | Session > Update Config | server ≥ 0.30.3 |
 | **Thumbnail URL / Thumbnail Base64** | Message > Send Text (Custom Link Preview) | server ≥ 0.27.0 |
@@ -721,7 +732,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 ```
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
-- The contract check downloads seventeen source files from the pinned release commit. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.32.0. Unit tests use the checked-in fixture and run without an upstream checkout.
+- The contract check downloads twenty source files from the pinned release commit, including API key capabilities, blocklist validation and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.33.0. Unit tests use the checked-in fixture and run without an upstream checkout.
 - CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
 
 ## Contributing

@@ -42,8 +42,8 @@ class OpenWaApi {
                 baseURL: '={{$credentials.serverUrl}}',
                 // Authenticated, side-effect-free endpoint so an invalid API key fails the test.
                 // /api/health is public and would accept any key as valid.
-                url: '/api/sessions',
-                method: 'GET',
+                url: '/api/auth/validate',
+                method: 'POST',
             },
         };
     }
