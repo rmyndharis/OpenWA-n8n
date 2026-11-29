@@ -95,6 +95,111 @@ function singleCall(ctx) {
   return ctx.calls[0];
 }
 
+for (const operation of ['create', 'update']) {
+  for (const value of [['messages:send', 'sessions:read'], 'messages:send, sessions:read', '["messages:send","sessions:read"]']) {
+    test(`API key ${operation} preserves denied permissions from ${JSON.stringify(value)}`, async () => {
+      const { ctx } = await run({ resource: 'apiKey', operation, keyName: 'restricted', keyId: 'k1', keyFields: { deniedPermissions: value } });
+      assert.deepEqual(singleCall(ctx).options.body.deniedPermissions, ['messages:send', 'sessions:read']);
+    });
+  }
+  test(`API key ${operation} accepts the complete capability catalog and refuses oversized arrays`, async () => {
+    const capabilities = new OpenWa().description.properties.find((p) => p.name === 'keyFields').options.find((p) => p.name === 'deniedPermissions').options.map((o) => o.value);
+    const params = { resource: 'apiKey', operation, keyName: 'restricted', keyId: 'k1', keyFields: { deniedPermissions: capabilities } };
+    const { ctx } = await run(params);
+    assert.deepEqual(singleCall(ctx).options.body.deniedPermissions, capabilities);
+    const invalid = makeCtx({ params: { ...params, keyFields: { deniedPermissions: new Array(capabilities.length + 1) } } });
+    await assert.rejects(() => new OpenWa().execute.call(invalid), /Denied Permissions accepts at most/);
+    assert.equal(invalid.calls.length, 0);
+  });
+  for (const value of [[], '[]', new Array(1), [, 'messages:read']]) {
+    test(`API key ${operation} refuses an empty or sparse blocklist from ${JSON.stringify(value)}`, async () => {
+      const ctx = makeCtx({ params: { resource: 'apiKey', operation, keyName: 'restricted', keyId: 'k1', keyFields: { deniedPermissions: value } } });
+      await assert.rejects(() => new OpenWa().execute.call(ctx), /Denied Permissions/);
+      assert.equal(ctx.calls.length, 0);
+    });
+  }
+  for (const value of [undefined, null, '', '  ', ['not:a:capability'], ['messages:send', 'messages:send'], ['messages:read', null], ['messages:read', ''], [false], {}, '[', '["messages:read",null]', '["messages:read",""]']) {
+    test(`API key ${operation} refuses invalid denied permissions ${JSON.stringify(value)} before sending`, async () => {
+      const ctx = makeCtx({ params: { resource: 'apiKey', operation, keyName: 'restricted', keyId: 'k1', keyFields: { deniedPermissions: value } } });
+      await assert.rejects(() => new OpenWa().execute.call(ctx), /Denied Permissions/);
+      assert.equal(ctx.calls.length, 0);
+    });
+  }
+  test(`API key ${operation} refuses an empty expression blocklist rather than broadening access`, async () => {
+    const ctx = makeCtx({
+      params: { resource: 'apiKey', operation, keyName: 'restricted', keyId: 'k1', keyFields: { deniedPermissions: [] } },
+      nodeParameters: { keyFields: { deniedPermissions: '={{ $json.blocks }}' } },
+    });
+    await assert.rejects(() => new OpenWa().execute.call(ctx), /Denied Permissions resolved to an empty list/);
+    assert.equal(ctx.calls.length, 0);
+  });
+  test(`API key ${operation} omits denied permissions when the field is not selected`, async () => {
+    const { ctx } = await run({ resource: 'apiKey', operation, keyName: 'restricted', keyId: 'k1', keyFields: { role: 'viewer' } });
+    assert.equal(Object.hasOwn(singleCall(ctx).options.body, 'deniedPermissions'), false);
+  });
+}
+
+test('API key Update clears blocked capabilities only with an explicit boolean toggle', async () => {
+  const { ctx } = await run({ resource: 'apiKey', operation: 'update', keyId: 'k1', keyFields: { clearDeniedPermissions: true } });
+  assert.deepEqual(singleCall(ctx).options.body, { deniedPermissions: [] });
+});
+
+for (const value of ['true', 'false', 1, 0, null, undefined]) {
+  test(`API key Update refuses a non-boolean clear toggle ${JSON.stringify(value)}`, async () => {
+    const ctx = makeCtx({ params: { resource: 'apiKey', operation: 'update', keyId: 'k1', keyFields: { clearDeniedPermissions: value, role: 'viewer' } } });
+    await assert.rejects(() => new OpenWa().execute.call(ctx), /Clear Denied Permissions/);
+    assert.equal(ctx.calls.length, 0);
+  });
+}
+
+test('API key Update refuses to set and clear the blocklist in one request', async () => {
+  const ctx = makeCtx({ params: { resource: 'apiKey', operation: 'update', keyId: 'k1', keyFields: { clearDeniedPermissions: true, deniedPermissions: ['messages:read'] } } });
+  await assert.rejects(() => new OpenWa().execute.call(ctx), /Denied Permissions/);
+  assert.equal(ctx.calls.length, 0);
+});
+
+test('API key Create ignores the Update-only clear toggle copied from another operation', async () => {
+  const { ctx } = await run({ resource: 'apiKey', operation: 'create', keyName: 'restricted', keyFields: { clearDeniedPermissions: true, deniedPermissions: ['messages:read'] } });
+  assert.deepEqual(singleCall(ctx).options.body, { name: 'restricted', deniedPermissions: ['messages:read'] });
+});
+
+for (const typeVersion of [1, 2]) {
+  for (const operation of ['create', 'update']) {
+    for (const value of [null, [], '={{ $json.missing }}', '={{ $json.blocks }}', '={{ [] }}', '={{ "[]" }}', '={{ [,"messages:read"] }}']) {
+      test(`API key ${operation} v${typeVersion} refuses an empty runtime blocklist ${JSON.stringify(value)}`, async () => {
+        const ctx = makeCtx({ typeVersion });
+        const node = ctx.getNode();
+        node.parameters = { resource: 'apiKey', operation, keyName: 'restricted', keyId: 'k1', keyFields: { deniedPermissions: value } };
+        const workflow = new Workflow({ nodes: [node], connections: {}, active: false, nodeTypes: { getByNameAndVersion: () => new OpenWa() } });
+        ctx.getNode = () => node;
+        ctx.getNodeParameter = (name, i, fallback) => workflow.expression.getParameterValue(node.parameters[name] ?? fallback, null, 0, i, node.name, [{ json: { blocks: [] } }], 'manual', {});
+        await assert.rejects(() => new OpenWa().execute.call(ctx), /Denied Permissions/);
+        assert.equal(ctx.calls.length, 0);
+      });
+    }
+    for (const keyFields of [{ role: 'viewer' }, { deniedPermissions: ['messages:read'] }, { deniedPermissions: '={{ $json.blocks }}' }, ...(operation === 'update' ? [{ clearDeniedPermissions: true }, { clearDeniedPermissions: false, deniedPermissions: ['messages:read'] }] : [])]) {
+      test(`API key ${operation} v${typeVersion} preserves runtime fields ${JSON.stringify(keyFields)}`, async () => {
+        const ctx = makeCtx({ typeVersion });
+        const node = ctx.getNode();
+        node.parameters = { resource: 'apiKey', operation, keyName: 'restricted', keyId: 'k1', keyFields };
+        const workflow = new Workflow({ nodes: [node], connections: {}, active: false, nodeTypes: { getByNameAndVersion: () => new OpenWa() } });
+        ctx.getNode = () => node;
+        ctx.getNodeParameter = (name, i, fallback) => workflow.expression.getParameterValue(node.parameters[name] ?? fallback, null, 0, i, node.name, [{ json: { blocks: ['messages:read'] } }], 'manual', {});
+        await new OpenWa().execute.call(ctx);
+        const body = singleCall(ctx).options.body;
+        assert.equal(Object.hasOwn(body, 'clearDeniedPermissions'), false);
+        assert.deepEqual(body.deniedPermissions, keyFields.clearDeniedPermissions ? [] : keyFields.deniedPermissions ? ['messages:read'] : undefined);
+      });
+    }
+  }
+}
+
+test('API key Validate passes the new blocklist response through unchanged', async () => {
+  const response = { valid: true, role: 'operator', deniedPermissions: ['sessions:read'] };
+  const { output } = await run({ resource: 'apiKey', operation: 'validate' }, { response });
+  assert.deepEqual(output[0][0].json, response);
+});
+
 const IDEMPOTENT_SEND_CASES = [
   ['sendText', { message: 'hello' }],
   ['sendTemplate', { sendTemplateId: 'template-1' }],

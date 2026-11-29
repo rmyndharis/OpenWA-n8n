@@ -1,9 +1,59 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.API_KEY_CAPABILITIES = void 0;
 exports.buildApiKeyRequest = buildApiKeyRequest;
 const n8n_workflow_1 = require("n8n-workflow");
 const sanitizePathParam_1 = require("../../shared/sanitizePathParam");
 const params_1 = require("./params");
+exports.API_KEY_CAPABILITIES = [
+    'messages:read',
+    'messages:send',
+    'messages:edit',
+    'messages:delete',
+    'messages:moderate',
+    'chats:read',
+    'chats:manage',
+    'contacts:read',
+    'contacts:write',
+    'groups:read',
+    'groups:manage',
+    'groups:invite',
+    'sessions:read',
+    'sessions:create',
+    'sessions:lifecycle',
+    'sessions:pair',
+    'sessions:config',
+    'sessions:proxy',
+    'labels:read',
+    'labels:write',
+    'profile:write',
+    'catalog:read',
+    'catalog:send',
+    'templates:read',
+    'templates:write',
+    'webhooks:read',
+    'webhooks:write',
+    'automation:read',
+    'automation:write',
+    'channels:read',
+    'channels:write',
+    'status:read',
+    'status:send',
+    'status:delete',
+    'media:convert',
+    'calls:manage',
+    'search:read',
+    'events:read',
+    'audit:read',
+    'stats:read',
+    'settings:read',
+    'infra:read',
+    'infra:write',
+    'plugins:read',
+    'plugins:write',
+    'integrations:manage',
+    'apikeys:manage',
+];
 /**
  * API-key administration.
  *
@@ -25,6 +75,7 @@ async function buildApiKeyRequest(operation, itemIndex) {
         // Name, so a copied Update node created its key under the old name.
         const fields = { ...this.getNodeParameter('keyFields', itemIndex, {}) };
         delete fields.name;
+        delete fields.clearDeniedPermissions;
         const body = {
             name: (0, params_1.requireText)(this, 'keyName', 'API key name', itemIndex),
             ...collectApiKeyFields.call(this, fields, 'Give it a value, or remove it from the fields to create the key without it.', itemIndex),
@@ -61,6 +112,8 @@ function collectApiKeyFields(fields, remedy, itemIndex) {
         allowedChats: 'Allowed Chats',
         allowedIps: 'Allowed IPs',
         allowedSessions: 'Allowed Sessions',
+        clearDeniedPermissions: 'Clear Denied Permissions',
+        deniedPermissions: 'Denied Permissions',
         expiresAt: 'Expires At',
         name: 'Name',
         role: 'Role',
@@ -137,6 +190,52 @@ function collectApiKeyFields(fields, remedy, itemIndex) {
     const allowedChats = (0, params_1.toStringList)(fields.allowedChats, 'Allowed Chats');
     if (allowedChats.length > 0) {
         body.allowedChats = allowedChats;
+    }
+    if (fields.clearDeniedPermissions !== undefined &&
+        typeof fields.clearDeniedPermissions !== 'boolean') {
+        throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Clear Denied Permissions must be a boolean', {
+            itemIndex,
+        });
+    }
+    if (fields.clearDeniedPermissions === true) {
+        if (Object.prototype.hasOwnProperty.call(fields, 'deniedPermissions')) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Remove Denied Permissions before enabling Clear Denied Permissions', { itemIndex });
+        }
+        body.deniedPermissions = [];
+    }
+    else if (Object.prototype.hasOwnProperty.call(fields, 'deniedPermissions')) {
+        const label = 'Denied Permissions';
+        const value = fields.deniedPermissions;
+        let entries = value;
+        if (typeof value === 'string' && value.trim().startsWith('[')) {
+            try {
+                entries = JSON.parse(value);
+            }
+            catch {
+                throw new n8n_workflow_1.NodeOperationError(this.getNode(), `${label} must be a valid JSON array`, {
+                    itemIndex,
+                });
+            }
+        }
+        if (Array.isArray(entries) && entries.length > exports.API_KEY_CAPABILITIES.length) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), `${label} accepts at most ${exports.API_KEY_CAPABILITIES.length} capabilities`, { itemIndex });
+        }
+        if (Array.isArray(entries) &&
+            Array.from(entries).some((entry) => typeof entry !== 'string' || !entry.trim())) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), `${label} entries must be non-empty text`, {
+                itemIndex,
+            });
+        }
+        const denied = (0, params_1.toStringList)(entries, label);
+        (0, params_1.assertListResolved)(this, raw.deniedPermissions, denied, label, remedy, itemIndex);
+        if (denied.length === 0) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), `${label} must contain at least one capability. Remove the field to leave it unset, or use Clear Denied Permissions on Update.`, { itemIndex });
+        }
+        if (denied.some((entry) => !exports.API_KEY_CAPABILITIES.includes(entry)) ||
+            new Set(denied).size !== denied.length) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), `${label} must contain unique, supported capabilities`, { itemIndex });
+        }
+        body.deniedPermissions = denied;
     }
     return body;
 }

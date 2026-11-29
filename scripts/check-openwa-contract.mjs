@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const snapshot = JSON.parse(
-  await readFile(new URL('../test/fixtures/openwa-0.32.0.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../test/fixtures/openwa-0.33.0.json', import.meta.url), 'utf8'),
 );
 const paths = [
   'src/modules/webhook/dto/webhook.dto.ts',
@@ -24,6 +24,9 @@ const paths = [
   'src/modules/session/dto/chat-summary.dto.ts',
   'src/modules/session/session.controller.ts',
   'src/modules/session/dto/session-actions-response.dto.ts',
+  'src/modules/auth/api-key-permissions.ts',
+  'src/modules/auth/dto/api-key.dto.ts',
+  'src/modules/auth/auth-validate.controller.ts',
 ];
 
 function decorators(node) {
@@ -202,6 +205,8 @@ function route(source, className, methodName, parameterDecorator, dtoName) {
   const chatScoped = metadata.find((d) => d.name === 'ChatScoped')?.args[0];
   if (Array.isArray(parameterDecorator) && chatScoped !== undefined) result.chatScoped = chatScoped;
   if (metadata.some((d) => d.name === 'RequireUnscopedKey')) result.unscoped = true;
+  if (metadata.some((d) => d.name === 'CapabilityAgnostic')) result.capabilityAgnostic = true;
+  if ([...decorators(controller), ...metadata].some((d) => d.name === 'Public')) result.public = true;
   return result;
 }
 
@@ -238,7 +243,28 @@ try {
     chatSummaryDto,
     sessionController,
     sessionActionsResponsesDto,
+    apiKeyPermissions,
+    apiKeyDto,
+    authValidate,
   ] = sources;
+  const capabilityEnum = apiKeyPermissions.statements.find(
+    (node) => ts.isEnumDeclaration(node) && node.name.text === 'ApiKeyCapability',
+  );
+  assert(capabilityEnum, 'Missing ApiKeyCapability enum');
+  const apiKeyCapabilities = capabilityEnum.members.map((member) => {
+    assert(member.initializer && ts.isStringLiteral(member.initializer), 'Nonliteral API key capability');
+    return member.initializer.text;
+  });
+  const capabilityList = initializer(apiKeyPermissions, 'API_KEY_CAPABILITIES');
+  assert.equal(capabilityList.getText(), 'Object.values(ApiKeyCapability)');
+  const apiKeyValidators = ['IsOptional', 'IsArray', 'ArrayMaxSize', 'IsString', 'ArrayUnique', 'IsEnum'];
+  const apiKeyConstants = { API_KEY_CAPABILITIES: apiKeyCapabilities, ApiKeyCapability: 'ApiKeyCapability' };
+  const apiKeyDeniedPermissions = dtoFields(apiKeyDto, 'CreateApiKeyDto', apiKeyConstants, ['deniedPermissions'], apiKeyValidators).deniedPermissions;
+  assert(apiKeyDeniedPermissions, 'Missing CreateApiKeyDto.deniedPermissions');
+  assert.deepEqual(apiKeyDeniedPermissions, dtoFields(apiKeyDto, 'UpdateApiKeyDto', apiKeyConstants, ['deniedPermissions'], apiKeyValidators).deniedPermissions);
+  for (const name of ['CreateApiKeyDto', 'UpdateApiKeyDto', 'ApiKeyResponseDto', 'ValidateApiKeyResponseDto']) {
+    assert.deepEqual(optionalDtoTypes(apiKeyDto, name, ['deniedPermissions']), { deniedPermissions: 'ApiKeyCapability[]' });
+  }
   const webhookEvents = stringArray(webhook, 'WEBHOOK_EVENTS').sort();
   const webhookEventValidators = ['IsArray', 'ArrayMinSize', 'ArrayMaxSize'];
   const createEventsBounds = dtoFields(
@@ -304,6 +330,9 @@ try {
   const redriveDecorators = decorators(redrive);
   const fields = dtoFields(webhook, 'RedriveWebhookDeliveriesDto');
   const actual = {
+    apiKeyCapabilities,
+    apiKeyDeniedPermissions,
+    apiKeyValidate: route(authValidate, 'AuthValidateController', 'validate', []),
     webhookEvents,
     webhookEventsBounds: createEventsBounds,
     messageListPath: messagePath,

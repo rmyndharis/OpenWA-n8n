@@ -4154,6 +4154,22 @@ class OpenWa {
                             description: 'Restrict the key to these session IDs. These are the session UUIDs, not the session names shown in the picker: a name never matches and silently restricts the key to nothing. Accepts a comma-separated list, a JSON array, or an expression resolving to an array.',
                         },
                         {
+                            displayName: 'Clear Denied Permissions',
+                            name: 'clearDeniedPermissions',
+                            type: 'boolean',
+                            default: false,
+                            displayOptions: { show: { '/operation': ['update'] } },
+                            description: 'Whether to remove all blocked capabilities (OpenWA 0.33.0 or later). Remove the Denied Permissions field before enabling this. Only a boolean true clears the blocklist; role and scope restrictions still apply.',
+                        },
+                        {
+                            displayName: 'Denied Permissions',
+                            name: 'deniedPermissions',
+                            type: 'multiOptions',
+                            options: [...apiKey_1.API_KEY_CAPABILITIES].sort().map((value) => ({ name: value, value })),
+                            default: [],
+                            description: 'Capabilities this key is blocked from, independently of its role and scopes (OpenWA 0.33.0 or later). Select at least one capability, or remove this field. On Update, omit this field to keep the blocklist; use Clear Denied Permissions to remove all blocks. Empty selections and expressions resolving to an empty list are refused to avoid accidentally broadening access. A restricted admin cannot remove its own blocks or grant capabilities it cannot use.',
+                        },
+                        {
                             displayName: 'Expires At',
                             name: 'expiresAt',
                             type: 'dateTime',

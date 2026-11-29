@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.32.0.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.33.0.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 
@@ -112,6 +112,32 @@ test('OpenWA 0.30.3 session link preview is a three-state Update Config field', 
 function upstreamSources() {
   const { contract } = snapshot;
   return {
+    'src/modules/auth/api-key-permissions.ts': `
+      export enum ApiKeyCapability {
+        ${contract.apiKeyCapabilities.map((value, i) => `C${i} = '${value}'`).join(',')}
+      }
+      export const API_KEY_CAPABILITIES: readonly ApiKeyCapability[] = Object.values(ApiKeyCapability);`,
+    'src/modules/auth/dto/api-key.dto.ts': `
+      export class CreateApiKeyDto {
+        @ApiPropertyOptional() @IsOptional() @IsArray() @ArrayMaxSize(API_KEY_CAPABILITIES.length)
+        @IsString({ each: true }) @ArrayUnique() @IsEnum(ApiKeyCapability, { each: true })
+        deniedPermissions?: ApiKeyCapability[];
+      }
+      export class UpdateApiKeyDto {
+        @ApiPropertyOptional() @IsOptional() @IsArray() @ArrayMaxSize(API_KEY_CAPABILITIES.length)
+        @IsString({ each: true }) @ArrayUnique() @IsEnum(ApiKeyCapability, { each: true })
+        deniedPermissions?: ApiKeyCapability[];
+      }
+      export class ApiKeyResponseDto {
+        @ApiPropertyOptional() deniedPermissions?: ApiKeyCapability[];
+      }
+      export class ValidateApiKeyResponseDto {
+        @ApiPropertyOptional() deniedPermissions?: ApiKeyCapability[];
+      }`,
+    'src/modules/auth/auth-validate.controller.ts': `
+      @Controller('auth') export class AuthValidateController {
+        @Post('validate') @CapabilityAgnostic() validate() {}
+      }`,
     'src/modules/webhook/dto/webhook.dto.ts': `
       export const WEBHOOK_RESERVED_EVENTS = [] as const;
       export const WEBHOOK_EVENTS = ${JSON.stringify(contract.webhookEvents)} as const;
@@ -253,10 +279,37 @@ function checkContract(t, change) {
 test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /0\.32\.0/);
+  assert.match(result.stdout, /0\.33\.0/);
+});
+
+test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
+  const fields = properties.find((p) => p.name === 'keyFields');
+  const denied = fields.options.find((p) => p.name === 'deniedPermissions');
+  assert.equal(denied.type, 'multiOptions');
+  assert.deepEqual(denied.default, []);
+  assert.deepEqual(denied.options.map((o) => o.value).sort(), [...snapshot.contract.apiKeyCapabilities].sort());
+});
+
+test('the pre-existing contract is preserved from OpenWA 0.32.0', () => {
+  const previous = JSON.parse(readFileSync(new URL('./fixtures/openwa-0.32.0.json', import.meta.url)));
+  for (const [name, value] of Object.entries(previous.contract)) {
+    assert.deepEqual(snapshot.contract[name], value, name);
+  }
 });
 
 for (const [label, file, before, after] of [
+  ['API key capability catalog', 'src/modules/auth/api-key-permissions.ts', 'messages:send', 'messages:deliver'],
+  ['API key capability enumeration', 'src/modules/auth/api-key-permissions.ts', 'Object.values(ApiKeyCapability)', '[]'],
+  ['API key blocklist field', 'src/modules/auth/dto/api-key.dto.ts', 'deniedPermissions?: ApiKeyCapability[];', ''],
+  ['API key blocklist uniqueness', 'src/modules/auth/dto/api-key.dto.ts', '@ArrayUnique()', ''],
+  ['API key blocklist item validation', 'src/modules/auth/dto/api-key.dto.ts', '@IsEnum(ApiKeyCapability, { each: true })', '@IsEnum(ApiKeyCapability)'],
+  ['API key blocklist cap', 'src/modules/auth/dto/api-key.dto.ts', '@ArrayMaxSize(API_KEY_CAPABILITIES.length)', '@ArrayMaxSize(46)'],
+  ['API key validation route', 'src/modules/auth/auth-validate.controller.ts', "@Post('validate')", "@Get('validate')"],
+  ['API key validation capability exemption', 'src/modules/auth/auth-validate.controller.ts', '@CapabilityAgnostic()', ''],
+  ['API key validation authentication', 'src/modules/auth/auth-validate.controller.ts', "@Post('validate')", "@Public() @Post('validate')"],
+  ...['CreateApiKeyDto', 'UpdateApiKeyDto', 'ApiKeyResponseDto', 'ValidateApiKeyResponseDto'].map((name) =>
+    [`${name} presence`, 'src/modules/auth/dto/api-key.dto.ts', `export class ${name} {`, `export class Ignored${name} {`],
+  ),
   ['session getProxy method', 'src/modules/session/session.controller.ts', "@Get(':sessionId/proxy')", "@Post(':sessionId/proxy')"],
   ['session getProxy path', 'src/modules/session/session.controller.ts', ':sessionId/proxy', ':sessionId/egress'],
   ['session getProxy role', 'src/modules/session/session.controller.ts', '@RequireRole(ApiKeyRole.ADMIN)', '@RequireRole(ApiKeyRole.OPERATOR)'],
