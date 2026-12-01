@@ -297,6 +297,7 @@ Expand a resource to see what it offers. Operations that exist on one engine onl
 | Pin | Pin a message in its chat |
 | React | React to a message |
 | Reply | Reply to a message |
+| Send Album | Send photos as an album |
 | Send Audio | Send an audio or voice message |
 | Send Bulk | Send messages in bulk |
 | Send Contact | Send a contact card |
@@ -444,7 +445,7 @@ Expand a resource to see what it offers. Operations that exist on one engine onl
 
 **Failed items.** With **On Error** set to *Continue (using error output)*, a failed item reaches the error output with the input item's fields and an `error` that ends with the gateway's own reason, so an input field such as `message` is still there for a retry. With *Continue (regular output)* it stays on the main output as `error` plus that reason under `description`.
 
-**Response shapes.** **Send Product** returns `{id, timestamp}` where every other send returns `{messageId, timestamp}`. The node passes the response through unchanged rather than normalising it, so the difference stays visible.
+**Response shapes.** **Send Product** returns `{id, timestamp}` and **Send Album** returns `{albumId, messages: [{messageId, timestamp}]}`, where every other send returns `{messageId, timestamp}`. The node passes the response through unchanged rather than normalising it, so the difference stays visible.
 
 ### Dropdowns
 
@@ -467,6 +468,17 @@ ID fields with a listing endpoint behind them offer a dropdown, in both nodes (i
 - The floor differs by operation. **Send Text**, **Send Image**, **Send Video**, **Send Document**, **Send Sticker** and **Send Audio** have accepted it since server ≥ 0.7.14. **Reply**, **Edit** and **Send Template** need server ≥ 0.23.0. Leave the list empty on an older server.
 - On **Edit** the list is re-applied rather than preserved, because an edit replaces the message content: name every ID the edited message should still tag, or leave it empty to drop the tags the original carried.
 
+**Album send (v0.34.0).** Baileys only, to a contact or a group (channels, status, and broadcast lists answer `400`). Provide **Photos (JSON)** as an array of 2 to 30 photo objects in send order:
+
+```json
+[
+  { "url": "https://example.com/front.jpg", "caption": "Front" },
+  { "base64": "iVBORw0KGgo...", "mimetype": "image/png", "filename": "back.png" }
+]
+```
+
+Each item accepts an `http`/`https` `url` or `base64` with an `image/*` `mimetype`, plus optional `filename` (max 255 characters) and `caption` (max 1024 characters). Quoted messages and mentions are not supported on album photos. Photos upload sequentially, so set an **Idempotency Key** to protect retries if a long album approaches a client or proxy timeout. The returned `albumId` names the album header and answers `404` on reply, forward, react, delete, pin, star, or quoting sends; address individual photos by their `messageId`. If the gateway returns `409 ALBUM_PARTIALLY_SENT` after the header went out, do not resend the whole album: check the chat and send only missing photos (retrying with the same key answers `IDEMPOTENCY_OUTCOME_UNKNOWN`).
+
 **Bulk send.** Provide **Messages (JSON)** as an array of up to 100 items. The media object nests under the `type` key, and `caption` sits alongside it on `content`:
 
 ```json
@@ -480,7 +492,7 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 
 **Idempotent sends (v0.25.0).**
 
-- Idempotency Key is optional on Send Text, Image, Video, Audio, Document, Sticker, Location, Contact, Poll, Template, Reply, Forward (server ≥ 0.25.0) and Click Button (server ≥ 0.32.0).
+- Idempotency Key is optional on Send Text, Image, Video, Audio, Document, Sticker, Location, Contact, Poll, Template, Reply, Forward (server ≥ 0.25.0), Click Button (server ≥ 0.32.0) and Send Album (server ≥ 0.34.0).
 - Supply 1-255 visible ASCII characters without spaces, with a distinct key per intended message and session.
 - Retrying the same route and body within 24 hours returns the first result without sending again. A changed request with the same key returns `422 IDEMPOTENCY_KEY_REUSED`; an in-progress or uncertain outcome returns `409`.
 - Keep the same key on a retry and inspect an uncertain outcome before deciding whether to send again. The node never generates a key. Trigger delivery deduplication is configured separately.
@@ -527,7 +539,7 @@ Update Config offers `linkPreview` as Link Preview: Engine Default sends null, G
 
 Several operations exist on one engine only. The node says so on the field or resource wherever it can, rather than leaving a `501` to explain itself.
 
-- **Baileys only:** Catalog, Send Product, Click Button, Group > Create, Presence > Subscribe, Call > Reject, and the label edits (Create or Update, and Delete).
+- **Baileys only:** Catalog, Send Album, Send Product, Click Button, Group > Create, Presence > Subscribe, Call > Reject, and the label edits (Create or Update, and Delete).
 - **whatsapp-web.js only:** Vote Poll, Message > Get Reactions, Message > Get Receipts, the Channel listing, Channel > Get Messages, and the label reads.
 - **Both engines:** Label > Add to Chat and Remove From Chat.
 
@@ -637,6 +649,8 @@ Payload notes:
 - De-duplicate on `idempotencyKey`, not `deliveryId`. `idempotencyKey` identifies the *event* and is reused across both retries and crash replays; `deliveryId` identifies a single *attempt* and is re-minted on every replay, so keying on it misses exactly the duplicate you are trying to catch.
 - Message `type` is engine-neutral: voice notes are `voice`, shared contacts are `contact`, and plain chats are `text`.
 - Forwarded messages carry `data.isForwarded: true` (omitted when not forwarded) and `data.forwardingScore` (when positive) on `message.received` and `message.sent` deliveries, and `isForwarded` / `forwardingScore` on **Message > Get History** items (server ≥ 0.29.1; stripped on `revoked` placeholders and not stored in **Message > List** rows).
+- On Baileys (server ≥ 0.34.0), a photo or video belonging to a WhatsApp album carries `data.album` (`{ id, index? }`, with `index` set only on albums sent through this gateway) on `message.received` and `message.sent`, and `metadata.album` on **Message > List** rows (`message.ack` can also reference the album header `id`).
+- On Baileys (server ≥ 0.34.0), an HD copy of a photo or video arrives as a separate message carrying `data.hdCopyOf` (the ID of the standard-quality message it copies) on `message.received` and `message.sent`, and `metadata.hdCopyOf` on **Message > List** rows; workflows wanting each picture or video once can skip messages where `hdCopyOf` is present.
 - `session.restriction` deliveries (`data.kind`) and **Session > Get Status** / **List All** items (`restriction.kind`) report `reachout_timelock`, `tos_block`, `proxy_block` or `passkey_required`. `passkey_required` (server ≥ 0.30.0) means WhatsApp asks for a passkey to finish a Baileys device link, and it clears once the link reaches `ready`.
 - **Check Exists** returns `whatsappId`, the engine-canonical chat id, which may differ from the number you sent (for example an `@lid` id).
 
@@ -660,7 +674,12 @@ The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessio
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.33.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `ec81103a29c669e3983b84dc15d94ddf1325e6a7`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.34.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `89ef2e3add08c36928d85bc4db9c5095858ed1a0`.
+
+### OpenWA 0.34.0 behavior
+
+- **Message > Send Album** sends 2 to 30 photos as one WhatsApp album to a contact or group on Baileys (`whatsapp-web.js` answers `501`; channels, status, and broadcast lists answer `400`). Treat `409 ALBUM_PARTIALLY_SENT` by inspecting the chat instead of resending the entire album, and address individual photos by `messages[].messageId` rather than `albumId`.
+- On Baileys, album photos and videos carry `album` (`{ id, index? }`) and HD copies of photos and videos carry `hdCopyOf` on `message.received`, `message.sent`, and stored `metadata` in **Message > List**.
 
 ### OpenWA 0.33.0 behavior
 
@@ -681,12 +700,13 @@ The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or l
 | Group > Set Member Label | ≥ 0.27.0 |
 | Contact > Get LID | ≥ 0.27.1 |
 | Message > Get Receipts | ≥ 0.28.0 |
+| Message > Send Album | ≥ 0.34.0 |
 
 These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 26 events of v0.33.0, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 26 events of v0.34.0, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -698,6 +718,7 @@ A few **optional fields** need a server newer than the badge. They are opt-in, s
 
 | Field | Where | Needs |
 | ----- | ----- | ----- |
+| **Idempotency Key** | Message > Send Album | server ≥ 0.34.0 |
 | **Denied Permissions / Clear Denied Permissions** | API Key > Create / Update (Clear: Update only) | server ≥ 0.33.0 |
 | **Idempotency Key** | Message > Click Button | server ≥ 0.32.0 |
 | **Link Preview (Config Fields)** | Session > Update Config | server ≥ 0.30.3 |
@@ -716,7 +737,7 @@ A few **optional fields** need a server newer than the badge. They are opt-in, s
 | **Allowed Chats** | API Key > Create / Update | server ≥ 0.23.6 |
 | **`chatId` filter field** | Trigger Filters, Webhook > Create / Update, Automation Rule conditions | server ≥ 0.23.6 |
 
-- Query parameters behave differently on older servers: After Row ID, Inline Media, Name, Match and the six v0.25.0 Message List filters can be ignored, so a request may read a broader selection or use older pagination. Idempotency Key is an HTTP header older servers ignore, so retry protection requires v0.25.0 (v0.32.0 for Click Button). The `kind` and `chatId` filter fields are validated when the webhook or rule is saved and are refused if unsupported.
+- Query parameters behave differently on older servers: After Row ID, Inline Media, Name, Match and the six v0.25.0 Message List filters can be ignored, so a request may read a broader selection or use older pagination. Idempotency Key is an HTTP header older servers ignore, so retry protection requires v0.25.0 (v0.32.0 for Click Button; v0.34.0 for Send Album). The `kind` and `chatId` filter fields are validated when the webhook or rule is saved and are refused if unsupported.
 - Existing operations keep their earlier server floors when the newer optional fields are left unset. Engine-specific limitations are described on the relevant operation.
 
 ## Development
@@ -732,7 +753,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 ```
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
-- The contract check downloads twenty source files from the pinned release commit, including API key capabilities, blocklist validation and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.33.0. Unit tests use the checked-in fixture and run without an upstream checkout.
+- The contract check downloads twenty-two source files from the pinned release commit, including the `send-album` route/DTOs, album/HD message fields, API key capabilities, blocklist validation and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.34.0. Unit tests use the checked-in fixture and run without an upstream checkout.
 - CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
 
 ## Contributing

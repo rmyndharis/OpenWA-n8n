@@ -2,6 +2,7 @@ import type { IDataObject, IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import { parseJsonParam } from '../../shared/jsonParam';
+import { parseAlbumItems } from '../albumItems';
 import { parseBulkMessages } from '../bulkMessages';
 import { resolveMediaSource, type MediaParamNames } from '../media';
 import {
@@ -77,6 +78,7 @@ const IDEMPOTENT_SENDS = new Set([
   'sendText',
   'sendTemplate',
   'sendImage',
+  'sendAlbum',
   'sendVideo',
   'sendAudio',
   'sendDocument',
@@ -467,6 +469,22 @@ export async function buildMessageRequest(
       body,
       await resolveMediaSource.call(this, itemIndex, IMAGE_MEDIA, 'application/octet-stream'),
     );
+  } else if (operation === 'sendAlbum') {
+    if (/@(?:newsletter|broadcast)$/i.test(chatId)) {
+      throw new NodeOperationError(
+        this.getNode(),
+        'Send Album goes to a contact or a group, not a channel, status or broadcast list',
+        { itemIndex },
+      );
+    }
+    let items: unknown[];
+    try {
+      items = parseAlbumItems(this.getNodeParameter('albumItems', itemIndex, '[]'));
+    } catch (e) {
+      throw new NodeOperationError(this.getNode(), (e as Error).message, { itemIndex });
+    }
+    endpoint = `/api/sessions/${sessionId}/messages/send-album`;
+    body = { chatId, items };
   } else if (operation === 'sendDocument') {
     endpoint = `/api/sessions/${sessionId}/messages/send-document`;
     const media = await resolveMediaSource.call(
