@@ -4,6 +4,7 @@ exports.buildMessageRequest = buildMessageRequest;
 const n8n_workflow_1 = require("n8n-workflow");
 const sanitizePathParam_1 = require("../../shared/sanitizePathParam");
 const jsonParam_1 = require("../../shared/jsonParam");
+const albumItems_1 = require("../albumItems");
 const bulkMessages_1 = require("../bulkMessages");
 const media_1 = require("../media");
 const params_1 = require("./params");
@@ -60,6 +61,7 @@ const IDEMPOTENT_SENDS = new Set([
     'sendText',
     'sendTemplate',
     'sendImage',
+    'sendAlbum',
     'sendVideo',
     'sendAudio',
     'sendDocument',
@@ -360,6 +362,20 @@ async function buildMessageRequest(operation, itemIndex) {
         // OpenWA rejects base64 without a mimetype; fall back to the server's own
         // default if the binary item somehow carries no MIME type.
         Object.assign(body, await media_1.resolveMediaSource.call(this, itemIndex, IMAGE_MEDIA, 'application/octet-stream'));
+    }
+    else if (operation === 'sendAlbum') {
+        if (/@(?:newsletter|broadcast)$/i.test(chatId)) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Send Album goes to a contact or a group, not a channel, status or broadcast list', { itemIndex });
+        }
+        let items;
+        try {
+            items = (0, albumItems_1.parseAlbumItems)(this.getNodeParameter('albumItems', itemIndex, '[]'));
+        }
+        catch (e) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), e.message, { itemIndex });
+        }
+        endpoint = `/api/sessions/${sessionId}/messages/send-album`;
+        body = { chatId, items };
     }
     else if (operation === 'sendDocument') {
         endpoint = `/api/sessions/${sessionId}/messages/send-document`;

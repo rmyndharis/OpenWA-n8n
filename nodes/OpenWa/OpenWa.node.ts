@@ -648,6 +648,7 @@ export class OpenWa implements INodeType {
           { name: 'Pin', value: 'pin', action: 'Pin a message in its chat' },
           { name: 'React', value: 'react', action: 'React to a message' },
           { name: 'Reply', value: 'reply', action: 'Reply to a message' },
+          { name: 'Send Album', value: 'sendAlbum', action: 'Send photos as an album' },
           { name: 'Send Audio', value: 'sendAudio', action: 'Send an audio or voice message' },
           { name: 'Send Bulk', value: 'sendBulk', action: 'Send messages in bulk' },
           { name: 'Send Contact', value: 'sendContact', action: 'Send a contact card' },
@@ -702,6 +703,7 @@ export class OpenWa implements INodeType {
             operation: [
               'sendText',
               'sendImage',
+              'sendAlbum',
               'sendVideo',
               'sendDocument',
               'sendAudio',
@@ -743,6 +745,7 @@ export class OpenWa implements INodeType {
               'sendText',
               'sendTemplate',
               'sendImage',
+              'sendAlbum',
               'sendVideo',
               'sendAudio',
               'sendDocument',
@@ -757,7 +760,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session: use an expression with a distinct key for each intended message, and reuse it only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header.',
+          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button; 0.34.0 or later for Send Album), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session: use an expression with a distinct key for each intended message, and reuse it only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header.',
       },
       {
         displayName: 'Message',
@@ -844,6 +847,25 @@ export class OpenWa implements INodeType {
           show: { resource: ['message'], operation: ['sendImage', 'sendDocument', 'sendVideo'] },
         },
         description: 'Optional caption for the media',
+      },
+      // Send Album fields
+      {
+        displayName: 'Photos (JSON)',
+        name: 'albumItems',
+        type: 'json',
+        default: '[]',
+        required: true,
+        displayOptions: { show: { resource: ['message'], operation: ['sendAlbum'] } },
+        description:
+          'Array of 2 to 30 photo objects in send order. Provide each photo as a remote HTTP/HTTPS link or a "base64" field with an image/* "mimetype", plus optional "filename" (max 255 characters) and "caption" (max 1024 characters). Quoted messages and mentions are not supported on album photos.',
+      },
+      {
+        displayName:
+          "Send Album requires OpenWA 0.34.0 or later on the Baileys engine (whatsapp-web.js answers 501) and sends to contacts or groups only (channels, status, and broadcast lists answer 400). Photos upload sequentially, so set an Idempotency Key to protect retries. If the gateway answers 409 ALBUM_PARTIALLY_SENT after the album header went out, do not resend the whole album: inspect the chat and send only missing photos. The returned <code>albumId</code> names the unaddressable header; use each photo's <code>messageId</code> for reply, forward, react, delete, pin, or star.",
+        name: 'messageSendAlbumNotice',
+        type: 'notice',
+        default: '',
+        displayOptions: { show: { resource: ['message'], operation: ['sendAlbum'] } },
       },
       // Send Document fields
       {

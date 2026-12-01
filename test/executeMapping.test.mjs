@@ -204,6 +204,15 @@ const IDEMPOTENT_SEND_CASES = [
   ['sendText', { message: 'hello' }],
   ['sendTemplate', { sendTemplateId: 'template-1' }],
   ['sendImage', { imageSource: 'url', imageUrl: 'https://example.test/image.png' }],
+  [
+    'sendAlbum',
+    {
+      albumItems: [
+        { url: 'https://example.test/photo-1.jpg' },
+        { url: 'https://example.test/photo-2.jpg' },
+      ],
+    },
+  ],
   ['sendVideo', { videoSource: 'url', videoUrl: 'https://example.test/video.mp4' }],
   ['sendAudio', { audioSource: 'url', audioUrl: 'https://example.test/audio.ogg' }],
   ['sendDocument', { documentSource: 'url', documentUrl: 'https://example.test/doc.pdf' }],
@@ -6790,4 +6799,139 @@ test('message/sendDocument enforces the 255-character filename ceiling before hi
       }),
     /Filename cannot exceed 255 characters/,
   );
+});
+
+test('message/sendAlbum posts 2 to 30 photos to a contact or group and passes through the album response', async () => {
+  const items = [
+    { url: 'https://example.test/front.jpg', caption: 'Front' },
+    { base64: 'AAAA', mimetype: 'image/png', filename: 'back.png' },
+  ];
+  const response = {
+    albumId: 'HEADER-1',
+    messages: [
+      { messageId: 'm1', timestamp: 1700000001 },
+      { messageId: 'm2', timestamp: 1700000002 },
+    ],
+  };
+  for (const chatId of ['628123456789@c.us', '1234567890@lid', '120363021234567890@g.us']) {
+    const { ctx, output } = await run(
+      {
+        resource: 'message',
+        operation: 'sendAlbum',
+        sessionId: 'abc-123',
+        chatId,
+        albumItems: JSON.stringify(items),
+        // Hidden fields from other send operations must never ride along on send-album.
+        sendQuotedMessageId: 'quoted-1',
+        mentions: '628123456789@c.us',
+      },
+      { response },
+    );
+    const { options } = singleCall(ctx);
+    assert.equal(options.method, 'POST');
+    assert.equal(options.url, `${BASE}/api/sessions/abc-123/messages/send-album`);
+    assert.deepEqual(options.body, { chatId, items });
+    assert.deepEqual(output[0][0].json, response);
+  }
+});
+
+for (const destination of [
+  '120363000000000000@newsletter',
+  '120363000000000000@NEWSLETTER',
+  'status@broadcast',
+  '1234567890@broadcast',
+]) {
+  test(`message/sendAlbum refuses ${destination} before hitting the wire`, async () => {
+    const ctx = makeCtx({
+      params: {
+        resource: 'message',
+        operation: 'sendAlbum',
+        sessionId: 'abc-123',
+        chatId: destination,
+        albumItems: [
+          { url: 'https://example.test/a.jpg' },
+          { url: 'https://example.test/b.jpg' },
+        ],
+      },
+    });
+    await assert.rejects(
+      () => new OpenWa().execute.call(ctx),
+      /contact or a group, not a channel, status or broadcast list/,
+    );
+    assert.equal(ctx.calls.length, 0);
+  });
+}
+
+test('message/sendAlbum refuses invalid albumItems before hitting the wire', async () => {
+  for (const [albumItems, pattern] of [
+    ['[]', /between 2 and 30 photos/],
+    [[{ url: 'https://example.test/a.jpg' }], /between 2 and 30 photos/],
+    [
+      [
+        { url: 'https://example.test/a.jpg' },
+        { url: 'https://example.test/b.jpg', quotedMessageId: 'Q1' },
+      ],
+      /unsupported field "quotedMessageId"/,
+    ],
+  ]) {
+    const ctx = makeCtx({
+      params: {
+        resource: 'message',
+        operation: 'sendAlbum',
+        sessionId: 'abc-123',
+        chatId: '628123456789@c.us',
+        albumItems,
+      },
+    });
+    await assert.rejects(() => new OpenWa().execute.call(ctx), pattern);
+    assert.equal(ctx.calls.length, 0);
+  }
+});
+
+test('message/sendAlbum preserves the 409 ALBUM_PARTIALLY_SENT explanation across error modes', async () => {
+  const partialMsg =
+    'The album failed at photo 2 of 3, after its header had gone out: the photos before it went out, and it may have too. Check the chat before sending any of them again.';
+  const partialErr = Object.assign(new Error('Request failed with status code 409'), {
+    response: {
+      status: 409,
+      data: {
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'ALBUM_PARTIALLY_SENT',
+        message: partialMsg,
+        albumId: 'HEADER-1',
+        sent: [{ index: 0, messageId: 'PHOTO-0' }],
+      },
+    },
+  });
+  const params = {
+    resource: 'message',
+    operation: 'sendAlbum',
+    sessionId: 'abc-123',
+    chatId: '628123456789@c.us',
+    albumItems: [
+      { url: 'https://example.test/a.jpg' },
+      { url: 'https://example.test/b.jpg' },
+      { url: 'https://example.test/c.jpg' },
+    ],
+  };
+
+  await assert.rejects(
+    () => run(params, { throwErr: partialErr }),
+    (err) => err instanceof NodeApiError && err.description === partialMsg,
+  );
+
+  const regular = await run(params, {
+    throwErr: partialErr,
+    continueOnFail: true,
+    onError: 'continueRegularOutput',
+  });
+  assert.equal(regular.output[0][0].json.description, partialMsg);
+
+  const errorBranch = await run(params, {
+    throwErr: partialErr,
+    continueOnFail: true,
+    onError: 'continueErrorOutput',
+  });
+  assert.ok(errorBranch.output[0][0].json.error.includes(partialMsg));
 });

@@ -133,6 +133,15 @@ test('a base64 send refuses an object MIME type and names the field', async () =
 const CHAT_BODY_OPERATIONS = [
   ['sendText', { message: 'hi' }],
   ['sendImage', { imageSource: 'url', imageUrl: 'https://example.test/a.png' }],
+  [
+    'sendAlbum',
+    {
+      albumItems: [
+        { url: 'https://example.test/a.jpg' },
+        { url: 'https://example.test/b.jpg' },
+      ],
+    },
+  ],
   ['reply', { message: 'hi', quotedMessageId: 'm1' }],
   ['edit', { message: 'hi', messageId: 'm1' }],
   ['react', { messageId: 'm1', emoji: '\u{1F44D}' }],

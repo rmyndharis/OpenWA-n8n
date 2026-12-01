@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.33.0.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.34.0.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 
@@ -16,12 +16,13 @@ test('Message List exposes the complete pinned server query contract', () => {
   assert.deepEqual(options.map((p) => p.name).sort(), snapshot.contract.messageListQueries);
 });
 
-test('only the thirteen idempotent sends offer an Idempotency Key', () => {
+test('only the fourteen idempotent sends offer an Idempotency Key', () => {
   const field = properties.find((p) => p.name === 'idempotencyKey');
   assert.deepEqual([...field.displayOptions.show.operation].sort(), [
     'clickButton',
     'forward',
     'reply',
+    'sendAlbum',
     'sendAudio',
     'sendContact',
     'sendDocument',
@@ -34,6 +35,29 @@ test('only the thirteen idempotent sends offer an Idempotency Key', () => {
     'sendVideo',
   ]);
   assert.equal(field.default, '');
+});
+
+test('OpenWA 0.34.0 Send Album operation and input fields are exposed without unsupported quote or mention fields', () => {
+  const messageOp = properties.find(
+    (p) => p.name === 'operation' && p.displayOptions?.show?.resource?.includes('message'),
+  );
+  assert(messageOp.options.some((o) => o.value === 'sendAlbum'));
+  const chatId = properties.find(
+    (p) => p.name === 'chatId' && p.displayOptions?.show?.resource?.includes('message'),
+  );
+  assert(chatId.displayOptions.show.operation.includes('sendAlbum'));
+  const albumItems = properties.find((p) => p.name === 'albumItems');
+  assert.ok(albumItems);
+  assert.equal(albumItems.type, 'json');
+  assert.equal(albumItems.default, '[]');
+  assert.deepEqual(albumItems.displayOptions.show, {
+    resource: ['message'],
+    operation: ['sendAlbum'],
+  });
+  const quoted = properties.find((p) => p.name === 'sendQuotedMessageId');
+  assert.equal(quoted.displayOptions.show.operation.includes('sendAlbum'), false);
+  const mentions = properties.find((p) => p.name === 'mentions');
+  assert.equal(mentions.displayOptions.show.operation.includes('sendAlbum'), false);
 });
 
 test('Redrive Delivery Failures exposes only the server selection fields and does not require a session', () => {
@@ -160,9 +184,16 @@ function upstreamSources() {
         @ChatScoped('fenced') @Get(':chatId/:messageId/receipts')
         getReceipts(@Param('sessionId') sessionId: string, @Param('chatId') chatId: string, @Param('messageId') messageId: string) {}
         ${contract.idempotentSendPaths.map((p, i) => {
-          const method = p === 'send-text' ? 'sendText' : `send${i}`;
-          const parameter = p === 'send-text' ? '@Body() dto: SendTextMessageDto' : '';
-          return `@Post('${p}') @IdempotentSend() ${method}(${parameter}) {}`;
+          const method = p === 'send-text' ? 'sendText' : p === 'send-album' ? 'sendAlbum' : `send${i}`;
+          const parameter =
+            p === 'send-text'
+              ? '@Body() dto: SendTextMessageDto'
+              : p === 'send-album'
+                ? '@Body() dto: SendAlbumMessageDto'
+                : '';
+          const extra =
+            p === 'send-album' ? "@ChatScoped('fenced') @RequireRole(ApiKeyRole.OPERATOR) " : '';
+          return `${extra}@Post('${p}') @IdempotentSend() ${method}(${parameter}) {}`;
         }).join('\n')}
       }`,
     'src/modules/webhook/webhooks-list.controller.ts': `
@@ -189,6 +220,8 @@ function upstreamSources() {
       export const CUSTOM_PREVIEW_DESCRIPTION_MAX_LENGTH = 1024;
       export const MEDIA_FILENAME_MAX_LENGTH = 255;
       export const MEDIA_CAPTION_MAX_LENGTH = 1024;
+      export const ALBUM_MIN_ITEMS = 2;
+      export const ALBUM_MAX_ITEMS = 30;
       export class CustomLinkPreviewDto {
         @ToStrictString() @IsString() @IsNotEmpty() @MaxLength(CUSTOM_PREVIEW_URL_MAX_LENGTH) url!: string;
         @ToStrictString() @IsString() @IsNotEmpty() @MaxLength(CUSTOM_PREVIEW_TITLE_MAX_LENGTH) title!: string;
@@ -203,6 +236,29 @@ function upstreamSources() {
       export class SendMediaMessageDto {
         @IsOptional() @ToStrictString() @IsString() @MaxLength(MEDIA_FILENAME_MAX_LENGTH) filename?: string;
         @IsOptional() @ToStrictString() @IsString() @MaxLength(MEDIA_CAPTION_MAX_LENGTH) caption?: string;
+      }
+      export class AlbumItemDto {
+        @IsOptional() @IsMediaUrl<AlbumItemDto>({ignoreWhen: o => !!stripBase64DataUri(o.base64)}) url?: string;
+        @IsOptional() @ToStrictString() @IsString() base64?: string;
+        @IsOptional() @ToStrictString() @IsString() mimetype?: string;
+        @IsOptional() @ToStrictString() @IsString() @MaxLength(MEDIA_FILENAME_MAX_LENGTH) filename?: string;
+        @IsOptional() @ToStrictString() @IsString() @MaxLength(MEDIA_CAPTION_MAX_LENGTH) caption?: string;
+      }
+      export class SendAlbumMessageDto {
+        @ToStrictArray() @IsArray() @ArrayMinSize(ALBUM_MIN_ITEMS) @ArrayMaxSize(ALBUM_MAX_ITEMS)
+        @IsObject({ each: true }) @ValidateNested({ each: true }) @Type(() => AlbumItemDto)
+        items!: AlbumItemDto[];
+      }
+      export class AlbumResponseDto {
+        @ApiProperty() albumId!: string;
+        @ApiProperty() messages!: MessageResponseDto[];
+      }`,
+    'src/modules/message/album-partial-send.error.ts': `
+      export const ALBUM_PARTIALLY_SENT = 'ALBUM_PARTIALLY_SENT';`,
+    'src/engine/interfaces/whatsapp-engine.interface.ts': `
+      export interface IncomingMessage {
+        album?: { id: string; index?: number };
+        hdCopyOf?: string;
       }`,
     'src/modules/search/search.controller.ts': `
       @Controller('search') export class SearchController {
@@ -279,7 +335,7 @@ function checkContract(t, change) {
 test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /0\.33\.0/);
+  assert.match(result.stdout, /0\.34\.0/);
 });
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
@@ -290,14 +346,33 @@ test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
   assert.deepEqual(denied.options.map((o) => o.value).sort(), [...snapshot.contract.apiKeyCapabilities].sort());
 });
 
-test('the pre-existing contract is preserved from OpenWA 0.32.0', () => {
-  const previous = JSON.parse(readFileSync(new URL('./fixtures/openwa-0.32.0.json', import.meta.url)));
+test('the pre-existing contract is preserved from OpenWA 0.33.0', () => {
+  const previous = JSON.parse(readFileSync(new URL('./fixtures/openwa-0.33.0.json', import.meta.url)));
   for (const [name, value] of Object.entries(previous.contract)) {
+    if (name === 'idempotentSendPaths') {
+      assert.deepEqual(
+        snapshot.contract.idempotentSendPaths,
+        [...value, 'send-album'].sort(),
+        name,
+      );
+      continue;
+    }
     assert.deepEqual(snapshot.contract[name], value, name);
   }
 });
 
 for (const [label, file, before, after] of [
+  ['send album min items', 'src/modules/message/dto/send-message.dto.ts', 'ALBUM_MIN_ITEMS = 2', 'ALBUM_MIN_ITEMS = 1'],
+  ['send album max items', 'src/modules/message/dto/send-message.dto.ts', 'ALBUM_MAX_ITEMS = 30', 'ALBUM_MAX_ITEMS = 20'],
+  ['send album item object validator', 'src/modules/message/dto/send-message.dto.ts', '@IsObject({ each: true }) @ValidateNested({ each: true })', '@ValidateNested({ each: true })'],
+  ['send album nested item type', 'src/modules/message/dto/send-message.dto.ts', '@Type(() => AlbumItemDto)', '@Type(() => SendMediaMessageDto)'],
+  ['send album item caption field', 'src/modules/message/dto/send-message.dto.ts', '@MaxLength(MEDIA_CAPTION_MAX_LENGTH) caption?: string;\n      }\n      export class SendAlbumMessageDto', '@MaxLength(MEDIA_FILENAME_MAX_LENGTH) caption?: string;\n      }\n      export class SendAlbumMessageDto'],
+  ['send album response albumId', 'src/modules/message/dto/send-message.dto.ts', '@ApiProperty() albumId!: string;', '@ApiProperty() id!: string;'],
+  ['send album role', 'src/modules/message/message.controller.ts', "@ChatScoped('fenced') @RequireRole(ApiKeyRole.OPERATOR) @Post('send-album')", "@ChatScoped('fenced') @RequireRole(ApiKeyRole.ADMIN) @Post('send-album')"],
+  ['send album chat scope', 'src/modules/message/message.controller.ts', "@ChatScoped('fenced') @RequireRole(ApiKeyRole.OPERATOR) @Post('send-album')", "@RequireRole(ApiKeyRole.OPERATOR) @Post('send-album')"],
+  ['send album partial send error code', 'src/modules/message/album-partial-send.error.ts', "ALBUM_PARTIALLY_SENT = 'ALBUM_PARTIALLY_SENT'", "ALBUM_PARTIALLY_SENT = 'ALBUM_FAILED'"],
+  ['incoming message album field', 'src/engine/interfaces/whatsapp-engine.interface.ts', 'album?: { id: string; index?: number };', ''],
+  ['incoming message hdCopyOf field', 'src/engine/interfaces/whatsapp-engine.interface.ts', 'hdCopyOf?: string;', ''],
   ['API key capability catalog', 'src/modules/auth/api-key-permissions.ts', 'messages:send', 'messages:deliver'],
   ['API key capability enumeration', 'src/modules/auth/api-key-permissions.ts', 'Object.values(ApiKeyCapability)', '[]'],
   ['API key blocklist field', 'src/modules/auth/dto/api-key.dto.ts', 'deniedPermissions?: ApiKeyCapability[];', ''],

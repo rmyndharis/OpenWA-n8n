@@ -260,6 +260,15 @@ test('Send Bulk names the field when Messages is blank or not JSON', async () =>
   assert.throws(() => parseBulkMessages(''), /Messages must be valid JSON/);
 });
 
+test('Send Album names the field when Photos is blank or not JSON', async () => {
+  for (const value of ['', '   ', '{not json']) {
+    await refuses(
+      { resource: 'message', operation: 'sendAlbum', albumItems: value },
+      /Photos must be valid JSON/,
+    );
+  }
+});
+
 // --- Profile and group pictures must be images ---------------------------------------
 
 const PICTURE = [

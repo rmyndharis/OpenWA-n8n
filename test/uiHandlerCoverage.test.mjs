@@ -77,6 +77,7 @@ const PARAMS = {
   pollName: 'Lunch?',
   pollOptions: 'a,b',
   bulkMessages: '[{"chatId":"628123456789@c.us","type":"text","content":{"text":"hi"}}]',
+  albumItems: '[{"url":"https://example.test/a.jpg"},{"url":"https://example.test/b.jpg"}]',
 };
 
 // What V8 says when code, rather than validation, fails on the fake input.

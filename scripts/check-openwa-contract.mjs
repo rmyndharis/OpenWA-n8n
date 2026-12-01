@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const snapshot = JSON.parse(
-  await readFile(new URL('../test/fixtures/openwa-0.33.0.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../test/fixtures/openwa-0.34.0.json', import.meta.url), 'utf8'),
 );
 const paths = [
   'src/modules/webhook/dto/webhook.dto.ts',
@@ -27,6 +27,8 @@ const paths = [
   'src/modules/auth/api-key-permissions.ts',
   'src/modules/auth/dto/api-key.dto.ts',
   'src/modules/auth/auth-validate.controller.ts',
+  'src/modules/message/album-partial-send.error.ts',
+  'src/engine/interfaces/whatsapp-engine.interface.ts',
 ];
 
 function decorators(node) {
@@ -140,6 +142,34 @@ function optionalDtoTypes(source, name, selected) {
   );
 }
 
+function requiredDtoTypes(source, name, selected) {
+  const members = declaration(source, name).members.filter(ts.isPropertyDeclaration);
+  return Object.fromEntries(
+    [...selected].sort().map((fieldName) => {
+      const field = members.find((m) => m.name.getText() === fieldName);
+      assert(field && field.exclamationToken, `Missing required field ${name}.${fieldName}`);
+      assert(
+        decorators(field).some((d) => d.name === 'ApiProperty'),
+        `Missing ApiProperty on ${name}.${fieldName}`,
+      );
+      return [fieldName, field.type?.getText()];
+    }),
+  );
+}
+
+function optionalInterfaceTypes(source, name, selected) {
+  const iface = source.statements.find((n) => ts.isInterfaceDeclaration(n) && n.name?.text === name);
+  assert(iface, `Missing interface ${name}`);
+  const members = iface.members.filter(ts.isPropertySignature);
+  return Object.fromEntries(
+    [...selected].sort().map((fieldName) => {
+      const field = members.find((m) => m.name.getText() === fieldName);
+      assert(field && field.questionToken, `Missing optional interface field ${name}.${fieldName}`);
+      return [fieldName, field.type?.getText()];
+    }),
+  );
+}
+
 function dtoEnumProperty(source, className, fieldName) {
   const field = declaration(source, className)
     .members.filter(ts.isPropertyDeclaration)
@@ -181,7 +211,7 @@ function dtoEnumProperty(source, className, fieldName) {
   return apiEnum;
 }
 
-function route(source, className, methodName, parameterDecorator, dtoName) {
+function route(source, className, methodName, parameterDecorator, dtoName, options = {}) {
   const controller = declaration(source, className);
   const method = controller.members.find((m) => ts.isMethodDeclaration(m) && m.name.getText() === methodName);
   assert(method, `Missing method ${methodName}`);
@@ -203,7 +233,9 @@ function route(source, className, methodName, parameterDecorator, dtoName) {
   const role = metadata.find((d) => d.name === 'RequireRole')?.args[0];
   if (role !== undefined || !Array.isArray(parameterDecorator)) result.role = role;
   const chatScoped = metadata.find((d) => d.name === 'ChatScoped')?.args[0];
-  if (Array.isArray(parameterDecorator) && chatScoped !== undefined) result.chatScoped = chatScoped;
+  if ((Array.isArray(parameterDecorator) || options.includeChatScope) && chatScoped !== undefined) {
+    result.chatScoped = chatScoped;
+  }
   if (metadata.some((d) => d.name === 'RequireUnscopedKey')) result.unscoped = true;
   if (metadata.some((d) => d.name === 'CapabilityAgnostic')) result.capabilityAgnostic = true;
   if ([...decorators(controller), ...metadata].some((d) => d.name === 'Public')) result.public = true;
@@ -246,6 +278,8 @@ try {
     apiKeyPermissions,
     apiKeyDto,
     authValidate,
+    albumPartialSendError,
+    whatsappEngineInterface,
   ] = sources;
   const capabilityEnum = apiKeyPermissions.statements.find(
     (node) => ts.isEnumDeclaration(node) && node.name.text === 'ApiKeyCapability',
@@ -309,6 +343,23 @@ try {
   const previewType = (ts.getDecorators(preview) ?? []).map((d) => d.expression)
     .find((d) => ts.isCallExpression(d) && d.expression.getText() === 'Type')?.arguments[0];
   assert(previewType && ts.isArrowFunction(previewType) && previewType.body.getText() === 'CustomLinkPreviewDto', 'Missing nested preview type');
+  const albumConstants = {
+    ALBUM_MIN_ITEMS: validationArgument(initializer(sendDto, 'ALBUM_MIN_ITEMS')),
+    ALBUM_MAX_ITEMS: validationArgument(initializer(sendDto, 'ALBUM_MAX_ITEMS')),
+  };
+  const albumItemsField = declaration(sendDto, 'SendAlbumMessageDto').members.find(
+    (m) => ts.isPropertyDeclaration(m) && m.name.getText() === 'items',
+  );
+  assert(albumItemsField?.type?.getText() === 'AlbumItemDto[]', 'Missing album items body');
+  const albumItemType = (ts.getDecorators(albumItemsField) ?? [])
+    .map((d) => d.expression)
+    .find((d) => ts.isCallExpression(d) && d.expression.getText() === 'Type')?.arguments[0];
+  assert(
+    albumItemType && ts.isArrowFunction(albumItemType) && albumItemType.body.getText() === 'AlbumItemDto',
+    'Missing nested album item type',
+  );
+  const partialSendCodeNode = initializer(albumPartialSendError, 'ALBUM_PARTIALLY_SENT');
+  assert(ts.isStringLiteral(partialSendCodeNode), 'Missing ALBUM_PARTIALLY_SENT code');
   route(message, 'MessageController', 'sendText', 'Body', 'SendTextMessageDto');
   const messageController = declaration(message, 'MessageController');
   const webhookController = declaration(webhooksList, 'WebhooksListController');
@@ -347,6 +398,25 @@ try {
       .filter((m) => decorators(m).some((d) => d.name === 'IdempotentSend'))
       .map((m) => decorators(m).find((d) => d.name === 'Post')?.args[0])
       .sort(),
+    sendAlbum: {
+      ...route(message, 'MessageController', 'sendAlbum', 'Body', 'SendAlbumMessageDto', {
+        includeChatScope: true,
+      }),
+      items: dtoFields(
+        sendDto,
+        'SendAlbumMessageDto',
+        albumConstants,
+        ['items'],
+        ['IsArray', 'ArrayMinSize', 'ArrayMaxSize', 'IsObject', 'ValidateNested'],
+      ).items,
+      itemFields: dtoFields(sendDto, 'AlbumItemDto', mediaConstants),
+      response: requiredDtoTypes(sendDto, 'AlbumResponseDto', ['albumId', 'messages']),
+      partialSendCode: partialSendCodeNode.text,
+    },
+    incomingAlbumAndHdFields: optionalInterfaceTypes(whatsappEngineInterface, 'IncomingMessage', [
+      'album',
+      'hdCopyOf',
+    ]),
     contactGetLid: route(contact, 'ContactController', 'getContactLid', ['sessionId', 'number']),
     messageGetReceipts: route(message, 'MessageController', 'getReceipts', [
       'sessionId',
