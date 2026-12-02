@@ -20,6 +20,10 @@
     "type": "git",
     "url": "git+https://github.com/rmyndharis/OpenWA-n8n.git"
   },
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/rmyndharis"
+  },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {

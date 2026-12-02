@@ -15,7 +15,7 @@ Send and receive WhatsApp messages, manage sessions, chats, contacts and groups,
 [![OpenWA ≥ 0.16.0](https://img.shields.io/badge/OpenWA-%E2%89%A5%200.16.0-25D366.svg)](#compatibility)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](#contributing)
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rmyndharis)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/rmyndharis)
 
 [Installation](#installation) · [Credentials](#credentials) · [Quick start](#quick-start) · [Action node](#openwa-node) · [Trigger](#openwa-trigger) · [Compatibility](#compatibility) · [Contributing](#contributing)
 
@@ -778,9 +778,9 @@ Contributions are welcome: fixes, new operations and documentation.
 
 ## Support
 
-If these nodes save you time, you can support OpenWA development by buying me a coffee.
+If these nodes save you time, you can support OpenWA development through [GitHub Sponsors](https://github.com/sponsors/rmyndharis).
 
-<a href="https://buymeacoffee.com/rmyndharis"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="50"/></a>
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/rmyndharis)
 
 ## License
 
