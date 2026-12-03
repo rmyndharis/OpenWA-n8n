@@ -73,7 +73,7 @@ The role of your API key decides what a workflow may do. The server enforces it,
 
 A `403` can also mean an IP, session or chat restriction, or a capability blocked by `deniedPermissions` (server ≥ 0.33.0). **API Key > Validate** reports the credential's role and engine, plus its blocked capabilities on 0.33.0 or later; it refuses keys restricted with `allowedChats`.
 
-**Blocked capabilities (server ≥ 0.33.0).** API Key > Create and Update expose **Denied Permissions**, all 47 capabilities the server supports. Blocks are independent of the role and scopes. Leave the field out to preserve an existing blocklist on Update. To remove all blocks, remove the Denied Permissions field and enable **Clear Denied Permissions**. Empty selections, missing values and expressions that resolve to an empty list are refused rather than silently broadening access. A restricted admin inherits its blocks when creating keys and cannot remove those blocks from keys it updates or change its own blocklist.
+**Blocked capabilities (server ≥ 0.33.0).** API Key > Create and Update expose **Denied Permissions**, all 47 capabilities the server supports. Blocks are independent of the role and scopes. Leave the field out to preserve an existing blocklist on Update. To remove all blocks, remove the Denied Permissions field and enable **Clear Denied Permissions**. Empty selections, missing values and expressions that resolve to an empty list are refused rather than silently broadening access. A restricted admin inherits its blocks when creating keys and cannot remove those blocks from keys it updates or change its own blocklist. From server 0.35.0 it is held to its own IP list and expiry as well: a key it creates takes them when the request sets none, and it gets `403` when it widens them on its own key, creates or updates a key outside them, or revokes or deletes a key that does not carry all of its limits.
 
 A key blocked from `sessions:read` can still pass the credential test and send messages if its role, scopes and other blocks allow it. Its Session dropdown returns `403`, so supply a session UUID through an expression. Trigger registration requires `webhooks:read`, `webhooks:write` and `messages:read`, plus the capabilities for its selected events (for example `sessions:pair` for `session.qr`); a wildcard subscription requires every event capability. The server refuses registration if the key blocks one of these capabilities.
 
@@ -513,7 +513,7 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 - Add, Remove, Promote and Demote Participants report a per-participant outcome in `results[]`, and a partial refusal does *not* fail the batch, so check `results[].success` rather than the top-level `success`.
 - **Update Settings** is partial: fields you leave out stay untouched. `ephemeralSeconds` is Baileys only (whatsapp-web.js returns `501`).
 
-**Status posts.** WhatsApp Status is never posted to a group, so **Recipients** takes `@c.us` or `@lid` JIDs (max 256). The Baileys engine *requires* an explicit recipient list and is the only engine that honors it. whatsapp-web.js ignores the list entirely and posts to every contact whether one is supplied or not, so do not rely on it to limit the audience there.
+**Status posts.** WhatsApp Status is never posted to a group, so **Recipients** takes `@c.us` or `@lid` JIDs (max 256). Write a phone JID with its country code: server ≥ 0.35.0 refuses one that starts with 0 or 10 or has fewer than 5 or more than 20 digits. The Baileys engine *requires* an explicit recipient list and is the only engine that honors it. whatsapp-web.js ignores the list entirely and posts to every contact whether one is supplied or not, so do not rely on it to limit the audience there.
 
 ### Sessions and webhooks
 
@@ -539,9 +539,9 @@ Update Config offers `linkPreview` as Link Preview: Engine Default sends null, G
 
 Several operations exist on one engine only. The node says so on the field or resource wherever it can, rather than leaving a `501` to explain itself.
 
-- **Baileys only:** Catalog, Send Album, Send Product, Click Button, Group > Create, Presence > Subscribe, Call > Reject, and the label edits (Create or Update, and Delete).
+- **Baileys only:** Catalog, Send Album, Send Product, Click Button, Presence > Subscribe, Call > Reject, and the label edits (Create or Update, and Delete).
 - **whatsapp-web.js only:** Vote Poll, Message > Get Reactions, Message > Get Receipts, the Channel listing, Channel > Get Messages, and the label reads.
-- **Both engines:** Label > Add to Chat and Remove From Chat.
+- **Both engines:** Label > Add to Chat and Remove From Chat, and Group > Create (on whatsapp-web.js from server 0.34.1; it fails there on older servers).
 
 ### Observability, System and scope
 
@@ -674,7 +674,14 @@ The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessio
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.34.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `89ef2e3add08c36928d85bc4db9c5095858ed1a0`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.35.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `b1ae8334c9bb49626a3d0c8c85cf0a445fdd2eab`.
+
+### OpenWA 0.35.0 behavior
+
+- Phone numbers and `@c.us` IDs need their country code wherever a request names a person: Group > Create, the participant and membership request operations, Mentions, Contact > Block, Unblock, Save and Delete, Channel > Demote Admin and Transfer Ownership, and Status recipients. The server answers `400` for a number that starts with 0 or 10 or has more than 20 digits (fewer than 5 is refused too for Status recipients), and the whole request fails even when the other IDs are valid. Older servers passed such IDs on.
+- On whatsapp-web.js, an ID WhatsApp Web cannot build (for example a phone ID with a `+`, space or hyphen, or a malformed group or channel ID) answers `400` on every route instead of `500`. For digits that cannot be a number with its country code, Contact > Check Exists answers `exists: false` there and Get LID answers `lid: null` on both engines, without asking WhatsApp. On Baileys, a send to a number written with a leading 0 answers at once instead of waiting up to 60 seconds.
+- A restricted admin is also held to its own IP list and expiry when it manages keys; see [Roles and key restrictions](#roles-and-key-restrictions).
+- From 0.34.1, a media URL that redirects is followed for up to five hops, each checked like the first, instead of being refused with `400`. Group > Create works on whatsapp-web.js, and there Get Invite Code, Revoke Invite Code and Join no longer answer `501` on a freshly loaded page; they answer `503` (retry after a pause) if the page fails to load what they need.
 
 ### OpenWA 0.34.0 behavior
 
@@ -706,7 +713,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 26 events of v0.34.0, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 26 events of v0.35.0, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -753,7 +760,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 ```
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
-- The contract check downloads twenty-two source files from the pinned release commit, including the `send-album` route/DTOs, album/HD message fields, API key capabilities, blocklist validation and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.34.0. Unit tests use the checked-in fixture and run without an upstream checkout.
+- The contract check downloads twenty-two source files from the pinned release commit, including the `send-album` route/DTOs, album/HD message fields, API key capabilities, blocklist validation and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.35.0. Unit tests use the checked-in fixture and run without an upstream checkout.
 - CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
 
 ## Contributing
