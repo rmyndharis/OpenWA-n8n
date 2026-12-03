@@ -1310,7 +1310,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          'WhatsApp IDs to @mention. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. The message text or caption must also contain a matching @-mention token (e.g. @628123456789) for it to render. On Edit the tags are re-applied rather than preserved, because an edit replaces the message content: list every ID the edited message should still tag, or leave empty to drop the tags the original carried.',
+          'WhatsApp IDs to @mention: @c.us with the country code, or @lid. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. The message text or caption must also contain a matching @-mention token (e.g. @628123456789) for it to render. On Edit the tags are re-applied rather than preserved, because an edit replaces the message content: list every ID the edited message should still tag, or leave empty to drop the tags the original carried.',
       },
       // Reply / React / Delete target message
       {
@@ -2121,7 +2121,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          'WhatsApp IDs of the participants (max 256). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Add/remove/promote/demote report per-participant outcomes in results[]; check those rather than the top-level success.',
+          'WhatsApp IDs of the participants (max 256): phone numbers with their country code, @c.us or @lid. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Add/remove/promote/demote report per-participant outcomes in results[]; check those rather than the top-level success.',
       },
       {
         displayName: 'Invite Code',
@@ -2185,7 +2185,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          'Which pending requests to act on, at most 256. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Leave empty to act on every pending request; an expression that resolves to an empty list is refused rather than read that way.',
+          'Which pending requests to act on, at most 256: phone numbers with their country code, @c.us or @lid. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Leave empty to act on every pending request; an expression that resolves to an empty list is refused rather than read that way.',
       },
       {
         displayName: 'Picture Source',
@@ -3312,7 +3312,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          "Who may see this status (max 256, @c.us or @lid, never a group). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Required on the Baileys engine, which is the only engine that honors it. On whatsapp-web.js the list is ignored and the status goes to that account's usual status audience regardless, so do not rely on it to limit who sees it there.",
+          "Who may see this status (max 256, @c.us with the country code or @lid, never a group). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Required on the Baileys engine, which is the only engine that honors it. On whatsapp-web.js the list is ignored and the status goes to that account's usual status audience regardless, so do not rely on it to limit who sees it there.",
       },
       {
         displayName: 'Image Source',
@@ -3730,7 +3730,7 @@ export class OpenWa implements INodeType {
         placeholder: '628123456789@c.us',
         displayOptions: { show: { resource: ['channel'], operation: ['demoteAdmin'] } },
         description:
-          'The admin to demote back to a subscriber. A bare phone number is accepted and qualified by the server.',
+          'The admin to demote back to a subscriber. A bare phone number with its country code is accepted and qualified by the server.',
       },
       {
         displayName: 'New Owner ID',
@@ -3741,7 +3741,7 @@ export class OpenWa implements INodeType {
         placeholder: '628123456789@c.us',
         displayOptions: { show: { resource: ['channel'], operation: ['transferOwnership'] } },
         description:
-          'The account to hand the channel to. A bare phone number is accepted and qualified by the server.',
+          'The account to hand the channel to. A bare phone number with its country code is accepted and qualified by the server.',
       },
       {
         displayName:
@@ -4354,7 +4354,7 @@ export class OpenWa implements INodeType {
             options: [...API_KEY_CAPABILITIES].sort().map((value) => ({ name: value, value })),
             default: [],
             description:
-              'Capabilities this key is blocked from, independently of its role and scopes (OpenWA 0.33.0 or later). Select at least one capability, or remove this field. On Update, omit this field to keep the blocklist; use Clear Denied Permissions to remove all blocks. Empty selections and expressions resolving to an empty list are refused to avoid accidentally broadening access. A restricted admin cannot remove its own blocks or grant capabilities it cannot use.',
+              'Capabilities this key is blocked from, independently of its role and scopes (OpenWA 0.33.0 or later). Select at least one capability, or remove this field. On Update, omit this field to keep the blocklist; use Clear Denied Permissions to remove all blocks. Empty selections and expressions resolving to an empty list are refused to avoid accidentally broadening access. A restricted admin cannot remove its own blocks or grant capabilities it cannot use. On OpenWA 0.35.0 or later it is also held to its own IP list and expiry, and may revoke or delete only keys that carry all of its restrictions.',
           },
           {
             displayName: 'Expires At',
