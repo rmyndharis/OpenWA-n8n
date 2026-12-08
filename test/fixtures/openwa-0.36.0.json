@@ -1,6 +1,6 @@
 {
-  "version": "0.35.0",
-  "commit": "b1ae8334c9bb49626a3d0c8c85cf0a445fdd2eab",
+  "version": "0.36.0",
+  "commit": "62a9d47b7cb1b895375e29a908eb8c4371e8e2d5",
   "repository": "rmyndharis/OpenWA",
   "contract": {
     "webhookEvents": [
@@ -110,6 +110,11 @@
     "apiKeyDeniedPermissions": {
       "IsOptional": [], "IsArray": [], "ArrayMaxSize": [47], "IsString": [{ "each": true }],
       "ArrayUnique": [], "IsEnum": ["ApiKeyCapability", { "each": true }]
+    },
+    "apiKeyListLimits": {
+      "allowedIps": { "ArrayMaxSize": [2000] },
+      "allowedSessions": { "ArrayMaxSize": [2000] },
+      "allowedChats": { "ArrayMaxSize": [2000] }
     },
     "apiKeyValidate": { "method": "POST", "path": "auth/validate", "capabilityAgnostic": true }
   }
