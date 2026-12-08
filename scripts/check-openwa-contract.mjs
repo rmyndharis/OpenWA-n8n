@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const snapshot = JSON.parse(
-  await readFile(new URL('../test/fixtures/openwa-0.35.0.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../test/fixtures/openwa-0.36.0.json', import.meta.url), 'utf8'),
 );
 const paths = [
   'src/modules/webhook/dto/webhook.dto.ts',
@@ -299,6 +299,16 @@ try {
   for (const name of ['CreateApiKeyDto', 'UpdateApiKeyDto', 'ApiKeyResponseDto', 'ValidateApiKeyResponseDto']) {
     assert.deepEqual(optionalDtoTypes(apiKeyDto, name, ['deniedPermissions']), { deniedPermissions: 'ApiKeyCapability[]' });
   }
+  const listConstants = Object.fromEntries(
+    ['IPS', 'SESSIONS', 'CHATS'].map((list) => {
+      const name = `ALLOWED_${list}_MAX`;
+      return [name, validationArgument(initializer(apiKeyDto, name))];
+    }),
+  );
+  const listLimits = (dto) =>
+    dtoFields(apiKeyDto, dto, listConstants, ['allowedIps', 'allowedSessions', 'allowedChats'], ['ArrayMaxSize']);
+  const apiKeyListLimits = listLimits('CreateApiKeyDto');
+  assert.deepEqual(apiKeyListLimits, listLimits('UpdateApiKeyDto'));
   const webhookEvents = stringArray(webhook, 'WEBHOOK_EVENTS').sort();
   const webhookEventValidators = ['IsArray', 'ArrayMinSize', 'ArrayMaxSize'];
   const createEventsBounds = dtoFields(
@@ -383,6 +393,7 @@ try {
   const actual = {
     apiKeyCapabilities,
     apiKeyDeniedPermissions,
+    apiKeyListLimits,
     apiKeyValidate: route(authValidate, 'AuthValidateController', 'validate', []),
     webhookEvents,
     webhookEventsBounds: createEventsBounds,

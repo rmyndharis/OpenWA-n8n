@@ -6601,6 +6601,11 @@ test('contact/getLid and contact/checkExists accept phone numbers and phone-base
       '628123456789@hosted',
       '628123456789:0@hosted',
       '628123456789@C.US',
+      // OpenWA 0.36.0 reads the `.0` agent suffix as the account itself.
+      '628123456789.0@c.us',
+      '628123456789.0.0@c.us',
+      '628123456789.0:5@s.whatsapp.net',
+      '628123456789.0:99@hosted',
     ]) {
       const { ctx } = await run({
         resource: 'contact',
@@ -6624,6 +6629,11 @@ test('contact/getLid and contact/checkExists accept phone numbers and phone-base
       '628123456789@c.us@c.us',
       ':0@c.us',
       '628123456789abc',
+      // Another agent is another account, and a server-less `.0` would add a digit.
+      '628123456789.1@c.us',
+      '628123456789_1@c.us',
+      '.0@c.us',
+      '628123456789.0',
     ]) {
       await assert.rejects(
         () =>

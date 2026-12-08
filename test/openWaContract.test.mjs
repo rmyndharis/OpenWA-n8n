@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.35.0.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.36.0.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 
@@ -142,12 +142,21 @@ function upstreamSources() {
       }
       export const API_KEY_CAPABILITIES: readonly ApiKeyCapability[] = Object.values(ApiKeyCapability);`,
     'src/modules/auth/dto/api-key.dto.ts': `
+      export const ALLOWED_IPS_MAX = ${contract.apiKeyListLimits.allowedIps.ArrayMaxSize[0]};
+      export const ALLOWED_SESSIONS_MAX = ${contract.apiKeyListLimits.allowedSessions.ArrayMaxSize[0]};
+      export const ALLOWED_CHATS_MAX = ${contract.apiKeyListLimits.allowedChats.ArrayMaxSize[0]};
       export class CreateApiKeyDto {
+        @ArrayMaxSize(ALLOWED_IPS_MAX) allowedIps?: string[];
+        @ArrayMaxSize(ALLOWED_SESSIONS_MAX) allowedSessions?: string[];
+        @ArrayMaxSize(ALLOWED_CHATS_MAX) allowedChats?: string[];
         @ApiPropertyOptional() @IsOptional() @IsArray() @ArrayMaxSize(API_KEY_CAPABILITIES.length)
         @IsString({ each: true }) @ArrayUnique() @IsEnum(ApiKeyCapability, { each: true })
         deniedPermissions?: ApiKeyCapability[];
       }
       export class UpdateApiKeyDto {
+        @ArrayMaxSize(ALLOWED_IPS_MAX) allowedIps?: string[];
+        @ArrayMaxSize(ALLOWED_SESSIONS_MAX) allowedSessions?: string[];
+        @ArrayMaxSize(ALLOWED_CHATS_MAX) allowedChats?: string[];
         @ApiPropertyOptional() @IsOptional() @IsArray() @ArrayMaxSize(API_KEY_CAPABILITIES.length)
         @IsString({ each: true }) @ArrayUnique() @IsEnum(ApiKeyCapability, { each: true })
         deniedPermissions?: ApiKeyCapability[];
@@ -335,7 +344,7 @@ function checkContract(t, change) {
 test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /0\.35\.0/);
+  assert.match(result.stdout, /0\.36\.0/);
 });
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
@@ -379,6 +388,10 @@ for (const [label, file, before, after] of [
   ['API key blocklist uniqueness', 'src/modules/auth/dto/api-key.dto.ts', '@ArrayUnique()', ''],
   ['API key blocklist item validation', 'src/modules/auth/dto/api-key.dto.ts', '@IsEnum(ApiKeyCapability, { each: true })', '@IsEnum(ApiKeyCapability)'],
   ['API key blocklist cap', 'src/modules/auth/dto/api-key.dto.ts', '@ArrayMaxSize(API_KEY_CAPABILITIES.length)', '@ArrayMaxSize(46)'],
+  ['API key IP list cap', 'src/modules/auth/dto/api-key.dto.ts', 'ALLOWED_IPS_MAX = 2000', 'ALLOWED_IPS_MAX = 1000'],
+  ['API key session list cap', 'src/modules/auth/dto/api-key.dto.ts', 'ALLOWED_SESSIONS_MAX = 2000', 'ALLOWED_SESSIONS_MAX = 1000'],
+  ['API key chat list cap', 'src/modules/auth/dto/api-key.dto.ts', 'ALLOWED_CHATS_MAX = 2000', 'ALLOWED_CHATS_MAX = 1000'],
+  ['API key list cap missing on create', 'src/modules/auth/dto/api-key.dto.ts', '@ArrayMaxSize(ALLOWED_IPS_MAX) ', ''],
   ['API key validation route', 'src/modules/auth/auth-validate.controller.ts', "@Post('validate')", "@Get('validate')"],
   ['API key validation capability exemption', 'src/modules/auth/auth-validate.controller.ts', '@CapabilityAgnostic()', ''],
   ['API key validation authentication', 'src/modules/auth/auth-validate.controller.ts', "@Post('validate')", "@Public() @Post('validate')"],

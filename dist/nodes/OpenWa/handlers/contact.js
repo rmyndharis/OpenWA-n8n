@@ -39,8 +39,10 @@ async function buildContactRequest(operation, itemIndex) {
         };
     }
     if (operation === 'checkExists' || operation === 'getLid') {
+        // `<n>.0@c.us` is the account `<n>`. Without a domain `.0` stays, and is refused.
+        // The lookbehind keeps a long run of `.0` from being rescanned at every position.
         const phoneNumber = (0, params_1.asText)(this.getNodeParameter('phoneNumber', itemIndex), 'Phone number')
-            .replace(/(?::\d+)?@(?:c\.us|s\.whatsapp\.net|hosted)$/i, '')
+            .replace(/(?<!\.0)(?:\.0)*(?::\d+)?@(?:c\.us|s\.whatsapp\.net|hosted)$/i, '')
             .replace(/[\s+\-()]/g, '');
         if (!phoneNumber || !/^\d+$/.test(phoneNumber)) {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Phone number must be digits in international format (or a @c.us / @s.whatsapp.net contact ID). Spaces, +, hyphens and parentheses are stripped first; privacy IDs (@lid), groups, channels and any other characters are rejected.', { itemIndex });

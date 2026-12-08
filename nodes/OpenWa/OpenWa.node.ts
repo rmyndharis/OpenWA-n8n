@@ -1481,7 +1481,7 @@ export class OpenWa implements INodeType {
         required: true,
         displayOptions: { show: { resource: ['message'], operation: ['sendBulk'] } },
         description:
-          'Array of up to 100 items. Text item: { "chatId": "628...@c.us", "type": "text", "content": { "text": "hi" } }. Media item: same shape with "type" set to image/video/audio/document and the media nested under that key in "content" — provide it as a remote link or a "base64" field (base64 also needs "mimetype"), plus an optional "caption". No binary source in bulk. Items that are exactly alike (same chat ID, type, content, and variables) are collapsed by the server, keeping the first, so the batch total it reports back can be lower than the number of items sent. Each item can also carry "variables" (an object of string values substituted into matching placeholders in the content) and, inside "content", "mentions" (a list of WhatsApp IDs: @c.us with the country code, or @lid). A document can set "filename", and an audio item "ptt": true to send a voice note.',
+          'Array of up to 100 items. Text item: { "chatId": "628...@c.us", "type": "text", "content": { "text": "hi" } }. Media item: same shape with "type" set to image/video/audio/document and the media nested under that key in "content" — provide it as a remote link or a "base64" field (base64 also needs "mimetype"), plus an optional "caption". No binary source in bulk. Items that are exactly alike (same chat ID, type, content, and variables) are collapsed by the server, keeping the first, so the batch total it reports back can be lower than the number of items sent. On OpenWA 0.36.0 or later, spellings of one chat ID that differ in letter case, a :device or .0 suffix, or the hosted form also count as the same, and Get Batch Status reports the normalized ID. Each item can also carry "variables" (an object of string values substituted into matching placeholders in the content) and, inside "content", "mentions" (a list of WhatsApp IDs: @c.us with the country code, or @lid). A document can set "filename", and an audio item "ptt": true to send a voice note.',
       },
       {
         displayName: 'Batch ID',
@@ -1853,7 +1853,7 @@ export class OpenWa implements INodeType {
           show: { resource: ['contact'], operation: ['checkExists', 'getLid'] },
         },
         description:
-          'Phone number in international format, or a phone-based contact ID (@c.us or @s.whatsapp.net). Spaces, +, hyphens, parentheses, and a @c.us or @s.whatsapp.net suffix are stripped before the request; privacy IDs (@lid), groups, and channels are refused. Get LID requires OpenWA 0.27.1 or later and an OPERATOR API key (chat-restricted keys are refused).',
+          'Phone number in international format, or a phone-based contact ID (@c.us or @s.whatsapp.net). Spaces, +, hyphens, parentheses, and a @c.us or @s.whatsapp.net suffix (with any .0 written before it) are stripped before the request; privacy IDs (@lid), groups, and channels are refused. Get LID requires OpenWA 0.27.1 or later and an OPERATOR API key (chat-restricted keys are refused).',
       },
       {
         displayName: 'Contact Name or ID',
@@ -2846,7 +2846,7 @@ export class OpenWa implements INodeType {
           show: { resource: ['presence'], operation: ['subscribe', 'get'] },
         },
         description:
-          'The chat to watch, as a full WhatsApp ID with its domain. Read presence back with the @c.us form: the gateway stores each report under a normalized ID, so subscribing with @s.whatsapp.net and reading with the same string returns nothing. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+          'The chat to watch, as a full WhatsApp ID with its domain. OpenWA 0.27.1 or later finds a report under any form of the ID; older servers match only the normalized ID it was stored under, usually the @c.us form. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
       },
       {
         displayName: 'Available',
@@ -4318,7 +4318,7 @@ export class OpenWa implements INodeType {
             default: '',
             placeholder: '120363000000000000@g.us, 628123456789',
             description:
-              'Restrict the key to these chats: groups as <code>...@g.us</code>, contacts as <code>...@c.us</code> or <code>...@lid</code>, or bare phone numbers. Such a key is refused (403) on every route that is not chat-aware, which includes the credential test, the Session dropdown, and the OpenWA Trigger. On OpenWA 0.25.0, Chat and Group lists, allowed group reads and settings, Message List with a Chat ID, and built-in search honor the chat allowlist; plugin search is refused, so it suits sending to and reading from those chats only. Requires OpenWA ≥ 0.23.6. Accepts a comma-separated list, a JSON array, or an expression resolving to an array.',
+              'Restrict the key to these chats: groups as <code>...@g.us</code>, contacts as <code>...@c.us</code> or <code>...@lid</code>, or bare phone numbers. Such a key is refused (403) on every route that is not chat-aware, which includes the credential test, the Session dropdown, and the OpenWA Trigger. On OpenWA 0.25.0, Chat and Group lists, allowed group reads and settings, Message List with a Chat ID, and built-in search honor the chat allowlist; plugin search is refused, so it suits sending to and reading from those chats only. Requires OpenWA ≥ 0.23.6. At most 2000 entries on 0.25.0 or later. Accepts a comma-separated list, a JSON array, or an expression resolving to an array.',
           },
           {
             displayName: 'Allowed IPs',
@@ -4327,7 +4327,7 @@ export class OpenWa implements INodeType {
             default: '',
             placeholder: '10.0.0.1, 10.0.0.2',
             description:
-              'Restrict the key to these IP addresses. Accepts a comma-separated list, a JSON array, or an expression resolving to an array.',
+              'Restrict the key to these IP addresses (at most 2000 on OpenWA 0.36.0 or later). Accepts a comma-separated list, a JSON array, or an expression resolving to an array.',
           },
           {
             displayName: 'Allowed Sessions',
@@ -4336,7 +4336,7 @@ export class OpenWa implements INodeType {
             default: '',
             placeholder: '3f2b1c40-9a7e-4d21-8b55-0c1e2f3a4b5c',
             description:
-              'Restrict the key to these session IDs. These are the session UUIDs, not the session names shown in the picker: a name never matches and silently restricts the key to nothing. Accepts a comma-separated list, a JSON array, or an expression resolving to an array.',
+              'Restrict the key to these session IDs. These are the session UUIDs, not the session names shown in the picker: a name never matches and silently restricts the key to nothing. At most 2000 on OpenWA 0.36.0 or later. Accepts a comma-separated list, a JSON array, or an expression resolving to an array.',
           },
           {
             displayName: 'Clear Denied Permissions',

@@ -674,7 +674,17 @@ The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessio
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.35.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `b1ae8334c9bb49626a3d0c8c85cf0a445fdd2eab`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.36.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `62a9d47b7cb1b895375e29a908eb8c4371e8e2d5`.
+
+### OpenWA 0.36.0 behavior
+
+- A send to a chat ID written in upper case, with a `:device` or `.0` suffix, or in its hosted form is stored under the ID WhatsApp writes; messages sent by earlier versions stay under the ID as written.
+- Send Bulk keeps each `chatId` in that form: entries that differ only in those ways are collapsed as exact duplicates, and Get Batch Status reports the normalized ID.
+- `<n>.0@c.us` names the number `<n>`, not `<n>0`. Contact > Check Exists and Get LID strip the suffix themselves, so older servers get the right number too; another agent suffix, such as `<n>.1@c.us`, is refused.
+- Contact > Get Info and Get Profile Picture take a bare number as `<n>@c.us`.
+- Channel > Get and Get Messages answer `404` for an ID that is not a channel ID, and every channel route takes `@newsletter` in any case.
+- An API key's `allowedIps` and `allowedSessions` hold at most 2000 entries, as `allowedChats` does; a longer list answers `400`. A key that already holds more keeps working, but an admin key with blocked capabilities and more than 2000 IPs must set Allowed IPs on every key it creates.
+- On PostgreSQL, a session start, stop or delete that collides with a data restore, and a request the database cancels or aborts on a deadlock, answer a retryable `503`.
 
 ### OpenWA 0.35.0 behavior
 
@@ -713,7 +723,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 26 events of v0.35.0, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 26 events of v0.36.0, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -760,7 +770,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 ```
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
-- The contract check downloads twenty-two source files from the pinned release commit, including the `send-album` route/DTOs, album/HD message fields, API key capabilities, blocklist validation and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.35.0. Unit tests use the checked-in fixture and run without an upstream checkout.
+- The contract check downloads twenty-two source files from the pinned release commit, including the `send-album` route/DTOs, album/HD message fields, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.36.0. Unit tests use the checked-in fixture and run without an upstream checkout.
 - CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
 
 ## Contributing
