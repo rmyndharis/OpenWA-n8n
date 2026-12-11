@@ -89,7 +89,7 @@
   "openWa:documentSource@message/sendDocument": {"default":"url","options":["base64","binary","url"]},
   "openWa:documentUrl@message/sendDocument": {"default":""},
   "openWa:emoji@message/react": {"default":""},
-  "openWa:events@webhook/create": {"default":["message.received"],"options":["call.accepted","call.missed","call.received","call.rejected","event.response","group.join","group.join_request","group.leave","group.update","message.ack","message.edited","message.failed","message.reaction","message.receipt","message.received","message.revoked","message.sent","poll.vote","presence.update","session.authenticated","session.disconnected","session.qr","session.reconnect_loop","session.restriction","session.status","status.received"]},
+  "openWa:events@webhook/create": {"default":["message.received"],"options":["call.accepted","call.missed","call.received","call.rejected","chat.update","event.response","group.join","group.join_request","group.leave","group.update","message.ack","message.edited","message.failed","message.reaction","message.receipt","message.received","message.revoked","message.sent","poll.vote","presence.update","session.authenticated","session.disconnected","session.qr","session.reconnect_loop","session.restriction","session.status","status.received"]},
   "openWa:filename@message/sendDocument": {"default":"document.pdf"},
   "openWa:forEveryone@message/delete": {"default":true},
   "openWa:fromChatId@message/forward": {"default":""},
@@ -350,7 +350,7 @@
   "openWa:webhookSecret@webhook/create": {"default":""},
   "openWa:webhookUrl@webhook/create": {"default":""},
   "openWaTrigger:deduplicateDeliveries@*/*": {"default":false},
-  "openWaTrigger:events@*/*": {"default":["message.received"],"options":["call.accepted","call.missed","call.received","call.rejected","event.response","group.join","group.join_request","group.leave","group.update","message.ack","message.edited","message.failed","message.reaction","message.receipt","message.received","message.revoked","message.sent","poll.vote","presence.update","session.authenticated","session.disconnected","session.qr","session.reconnect_loop","session.restriction","session.status","status.received"]},
+  "openWaTrigger:events@*/*": {"default":["message.received"],"options":["call.accepted","call.missed","call.received","call.rejected","chat.update","event.response","group.join","group.join_request","group.leave","group.update","message.ack","message.edited","message.failed","message.reaction","message.receipt","message.received","message.revoked","message.sent","poll.vote","presence.update","session.authenticated","session.disconnected","session.qr","session.reconnect_loop","session.restriction","session.status","status.received"]},
   "openWaTrigger:filters@*/*": {"default":""},
   "openWaTrigger:sessionId@*/*": {"default":""},
   "openWaTrigger:webhookSecret@*/*": {"default":""}
