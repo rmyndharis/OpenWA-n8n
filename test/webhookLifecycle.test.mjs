@@ -391,19 +391,19 @@ test('create: rejects a secret shorter than 16 characters before any request', a
   assert.equal(calls.length, 0);
 });
 
-test('create: enforces the 27-entry events ceiling before any request', async () => {
-  const twentySevenEvents = Array.from({ length: 27 }, (_, i) => `e${i}`);
+test('create: enforces the 28-entry events ceiling before any request', async () => {
   const twentyEightEvents = Array.from({ length: 28 }, (_, i) => `e${i}`);
+  const twentyNineEvents = Array.from({ length: 29 }, (_, i) => `e${i}`);
 
   const ok = makeCtx({
     webhookId: undefined,
     storedSessionId: undefined,
-    events: twentySevenEvents,
+    events: twentyEightEvents,
   });
   assert.equal(await hooks().create.call(ok.ctx), true);
-  assert.equal(ok.calls.find((c) => c.method === 'POST').body.events.length, 27);
+  assert.equal(ok.calls.find((c) => c.method === 'POST').body.events.length, 28);
 
-  for (const overEvents of [twentyEightEvents, twentyEightEvents.join(', ')]) {
+  for (const overEvents of [twentyNineEvents, twentyNineEvents.join(', ')]) {
     const over = makeCtx({
       webhookId: undefined,
       storedSessionId: undefined,
@@ -411,7 +411,7 @@ test('create: enforces the 27-entry events ceiling before any request', async ()
     });
     await assert.rejects(
       () => hooks().create.call(over.ctx),
-      /Events cannot exceed 27 entries \(got 28\)/,
+      /Events cannot exceed 28 entries \(got 29\)/,
     );
     assert.equal(over.calls.length, 0);
   }

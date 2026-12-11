@@ -25,6 +25,11 @@ exports.WEBHOOK_EVENT_OPTIONS = [
         description: 'Triggers when an incoming call is declined, including by auto-reject. Baileys only — whatsapp-web.js sees the ring but never its outcome.',
     },
     {
+        name: 'Chat Update',
+        value: 'chat.update',
+        description: "Triggers when a chat is muted, unmuted, archived or unarchived, on the phone, another device or through the API, with the chat's whole mute and archive state and a changedAt time. Pin and unread changes are not reported. Requires OpenWA 0.37.0 or later. Server-side filters do not apply to it, and a key blocked from chats:read cannot subscribe to it.",
+    },
+    {
         name: 'Event Response',
         value: 'event.response',
         description: 'Triggers when someone responds to a WhatsApp event invitation. Baileys only; requires OpenWA 0.25.0 or later.',

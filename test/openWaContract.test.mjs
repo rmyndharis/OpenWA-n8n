@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.36.0.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.37.0.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 
@@ -344,7 +344,7 @@ function checkContract(t, change) {
 test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /0\.36\.0/);
+  assert.match(result.stdout, /0\.37\.0/);
 });
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
@@ -362,6 +362,19 @@ test('the pre-existing contract is preserved from OpenWA 0.33.0', () => {
       assert.deepEqual(
         snapshot.contract.idempotentSendPaths,
         [...value, 'send-album'].sort(),
+        name,
+      );
+      continue;
+    }
+    // OpenWA 0.37.0 adds chat.update, and the events cap grows with the catalog.
+    if (name === 'webhookEvents') {
+      assert.deepEqual(snapshot.contract.webhookEvents, [...value, 'chat.update'].sort(), name);
+      continue;
+    }
+    if (name === 'webhookEventsBounds') {
+      assert.deepEqual(
+        snapshot.contract.webhookEventsBounds,
+        { ...value, ArrayMaxSize: [value.ArrayMaxSize[0] + 1] },
         name,
       );
       continue;

@@ -6719,18 +6719,18 @@ test('message/sendBulk refuses non-object items in bulkMessages before hitting t
   }
 });
 
-test('webhook/create and webhook/update enforce the 27-entry events ceiling', async () => {
-  const twentySevenEvents = Array.from({ length: 27 }, (_, i) => `e${i}`);
+test('webhook/create and webhook/update enforce the 28-entry events ceiling', async () => {
   const twentyEightEvents = Array.from({ length: 28 }, (_, i) => `e${i}`);
+  const twentyNineEvents = Array.from({ length: 29 }, (_, i) => `e${i}`);
 
   const created = await run({
     resource: 'webhook',
     operation: 'create',
     sessionId: 'abc-123',
     webhookUrl: 'https://n8n.example/hook',
-    events: twentySevenEvents,
+    events: twentyEightEvents,
   });
-  assert.equal(singleCall(created.ctx).options.body.events.length, 27);
+  assert.equal(singleCall(created.ctx).options.body.events.length, 28);
 
   await assert.rejects(
     () =>
@@ -6739,9 +6739,9 @@ test('webhook/create and webhook/update enforce the 27-entry events ceiling', as
         operation: 'create',
         sessionId: 'abc-123',
         webhookUrl: 'https://n8n.example/hook',
-        events: twentyEightEvents,
+        events: twentyNineEvents,
       }),
-    /Events cannot exceed 27 entries \(got 28\)/,
+    /Events cannot exceed 28 entries \(got 29\)/,
   );
 
   const updated = await run({
@@ -6749,9 +6749,9 @@ test('webhook/create and webhook/update enforce the 27-entry events ceiling', as
     operation: 'update',
     sessionId: 'abc-123',
     webhookId: 'wh-1',
-    updateFields: { events: twentySevenEvents },
+    updateFields: { events: twentyEightEvents },
   });
-  assert.equal(singleCall(updated.ctx).options.body.events.length, 27);
+  assert.equal(singleCall(updated.ctx).options.body.events.length, 28);
 
   await assert.rejects(
     () =>
@@ -6760,9 +6760,9 @@ test('webhook/create and webhook/update enforce the 27-entry events ceiling', as
         operation: 'update',
         sessionId: 'abc-123',
         webhookId: 'wh-1',
-        updateFields: { events: twentyEightEvents },
+        updateFields: { events: twentyNineEvents },
       }),
-    /Events cannot exceed 27 entries \(got 28\)/,
+    /Events cannot exceed 28 entries \(got 29\)/,
   );
 });
 
