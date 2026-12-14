@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const snapshot = JSON.parse(
-  await readFile(new URL('../test/fixtures/openwa-0.37.0.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../test/fixtures/openwa-0.38.0.json', import.meta.url), 'utf8'),
 );
 const paths = [
   'src/modules/webhook/dto/webhook.dto.ts',
@@ -428,6 +428,28 @@ try {
       'album',
       'hdCopyOf',
     ]),
+    incomingAdReferralField: optionalInterfaceTypes(whatsappEngineInterface, 'IncomingMessage', [
+      'adReferral',
+    ]),
+    adReferralFields: optionalInterfaceTypes(whatsappEngineInterface, 'AdReferral', [
+      'automatedGreetingMessageShown',
+      'body',
+      'conversionSource',
+      'ctwaClid',
+      'entryPointConversionApp',
+      'entryPointConversionExternalMedium',
+      'entryPointConversionExternalSource',
+      'entryPointConversionSource',
+      'greetingMessageBody',
+      'mediaType',
+      'showAdAttribution',
+      'sourceApp',
+      'sourceId',
+      'sourceType',
+      'sourceUrl',
+      'thumbnailUrl',
+      'title',
+    ]),
     contactGetLid: route(contact, 'ContactController', 'getContactLid', ['sessionId', 'number']),
     messageGetReceipts: route(message, 'MessageController', 'getReceipts', [
       'sessionId',
@@ -481,7 +503,7 @@ try {
       fields: dtoFields(searchDto, 'SearchQueryDto', {
         SEARCH_QUERY_MAX_LENGTH: validationArgument(initializer(searchConstants, 'SEARCH_QUERY_MAX_LENGTH')),
         SEARCH_MATCH_MODES: stringArray(searchConstants, 'SEARCH_MATCH_MODES'),
-      }, ['q', 'match']),
+      }, ['q', 'match', 'sessionId', 'chatId', 'from', 'type']),
     },
   };
   assert.deepEqual(actual, snapshot.contract);

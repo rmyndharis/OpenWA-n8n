@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.37.0.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.38.0.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 
@@ -268,6 +268,26 @@ function upstreamSources() {
       export interface IncomingMessage {
         album?: { id: string; index?: number };
         hdCopyOf?: string;
+        adReferral?: AdReferral;
+      }
+      export interface AdReferral {
+        sourceType?: string;
+        sourceId?: string;
+        sourceUrl?: string;
+        sourceApp?: string;
+        title?: string;
+        body?: string;
+        mediaType?: 'image' | 'video';
+        thumbnailUrl?: string;
+        ctwaClid?: string;
+        greetingMessageBody?: string;
+        automatedGreetingMessageShown?: boolean;
+        showAdAttribution?: boolean;
+        conversionSource?: string;
+        entryPointConversionSource?: string;
+        entryPointConversionApp?: string;
+        entryPointConversionExternalSource?: string;
+        entryPointConversionExternalMedium?: string;
       }`,
     'src/modules/search/search.controller.ts': `
       @Controller('search') export class SearchController {
@@ -280,8 +300,12 @@ function upstreamSources() {
       export class SearchQueryDto {
         @ToStrictString() @IsString() @IsNotEmpty() @MaxLength(SEARCH_QUERY_MAX_LENGTH) @NoNulCharacter() q!: string;
         @IsOptional() @IsIn(SEARCH_MATCH_MODES) match?: SearchMatch;
-        sessionId?: string; chatId?: string; from?: string; direction?: MessageDirection;
-        type?: MessageType; dateFrom?: number; dateTo?: number; limit?: number; offset?: number;
+        @IsOptional() @ToStrictString() @IsString() @NoNulCharacter() sessionId?: string;
+        @IsOptional() @ToStrictString() @IsString() @NoNulCharacter() chatId?: string;
+        @IsOptional() @ToStrictString() @IsString() @NoNulCharacter() from?: string;
+        direction?: MessageDirection;
+        @IsOptional() @ToStrictString() @IsString() @NoNulCharacter() type?: MessageType;
+        dateFrom?: number; dateTo?: number; limit?: number; offset?: number;
       }`,
     'src/modules/contact/contact.controller.ts': `
       @Controller('sessions/:sessionId/contacts')
@@ -344,7 +368,7 @@ function checkContract(t, change) {
 test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /0\.37\.0/);
+  assert.match(result.stdout, /0\.38\.0/);
 });
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
@@ -379,6 +403,24 @@ test('the pre-existing contract is preserved from OpenWA 0.33.0', () => {
       );
       continue;
     }
+    // OpenWA 0.38.0 adds @NoNulCharacter() to the string filter parameters of SearchQueryDto.
+    if (name === 'search') {
+      assert.deepEqual(
+        snapshot.contract.search,
+        {
+          ...value,
+          fields: {
+            ...value.fields,
+            sessionId: { IsOptional: [], IsString: [], NoNulCharacter: [] },
+            chatId: { IsOptional: [], IsString: [], NoNulCharacter: [] },
+            from: { IsOptional: [], IsString: [], NoNulCharacter: [] },
+            type: { IsOptional: [], IsString: [], NoNulCharacter: [] },
+          },
+        },
+        name,
+      );
+      continue;
+    }
     assert.deepEqual(snapshot.contract[name], value, name);
   }
 });
@@ -395,6 +437,9 @@ for (const [label, file, before, after] of [
   ['send album partial send error code', 'src/modules/message/album-partial-send.error.ts', "ALBUM_PARTIALLY_SENT = 'ALBUM_PARTIALLY_SENT'", "ALBUM_PARTIALLY_SENT = 'ALBUM_FAILED'"],
   ['incoming message album field', 'src/engine/interfaces/whatsapp-engine.interface.ts', 'album?: { id: string; index?: number };', ''],
   ['incoming message hdCopyOf field', 'src/engine/interfaces/whatsapp-engine.interface.ts', 'hdCopyOf?: string;', ''],
+  ['incoming message adReferral field', 'src/engine/interfaces/whatsapp-engine.interface.ts', 'adReferral?: AdReferral;', ''],
+  ['ad referral ctwaClid field', 'src/engine/interfaces/whatsapp-engine.interface.ts', 'ctwaClid?: string;', ''],
+  ['search sessionId NUL validation', 'src/modules/search/dto/search-query.dto.ts', '@NoNulCharacter() sessionId?: string;', 'sessionId?: string;'],
   ['API key capability catalog', 'src/modules/auth/api-key-permissions.ts', 'messages:send', 'messages:deliver'],
   ['API key capability enumeration', 'src/modules/auth/api-key-permissions.ts', 'Object.values(ApiKeyCapability)', '[]'],
   ['API key blocklist field', 'src/modules/auth/dto/api-key.dto.ts', 'deniedPermissions?: ApiKeyCapability[];', ''],

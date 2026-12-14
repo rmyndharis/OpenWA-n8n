@@ -1,6 +1,6 @@
 {
-  "version": "0.37.0",
-  "commit": "b37b04b8a41228fd8fbb0a011dcef70dbd4173a2",
+  "version": "0.38.0",
+  "commit": "3917e71cecb9c59f918617ae35fc9c9f83caf0e8",
   "repository": "rmyndharis/OpenWA",
   "contract": {
     "webhookEvents": [
@@ -49,6 +49,28 @@
       "album": "{ id: string; index?: number }",
       "hdCopyOf": "string"
     },
+    "incomingAdReferralField": {
+      "adReferral": "AdReferral"
+    },
+    "adReferralFields": {
+      "automatedGreetingMessageShown": "boolean",
+      "body": "string",
+      "conversionSource": "string",
+      "ctwaClid": "string",
+      "entryPointConversionApp": "string",
+      "entryPointConversionExternalMedium": "string",
+      "entryPointConversionExternalSource": "string",
+      "entryPointConversionSource": "string",
+      "greetingMessageBody": "string",
+      "mediaType": "'image' | 'video'",
+      "showAdAttribution": "boolean",
+      "sourceApp": "string",
+      "sourceId": "string",
+      "sourceType": "string",
+      "sourceUrl": "string",
+      "thumbnailUrl": "string",
+      "title": "string"
+    },
     "contactGetLid": {
       "method": "GET", "path": "sessions/:sessionId/contacts/:number/lid", "role": "ApiKeyRole.OPERATOR"
     },
@@ -85,7 +107,11 @@
       "queries": ["chatId", "dateFrom", "dateTo", "direction", "from", "limit", "match", "offset", "q", "sessionId", "type"],
       "fields": {
         "q": { "IsString": [], "IsNotEmpty": [], "MaxLength": [1000], "NoNulCharacter": [] },
-        "match": { "IsOptional": [], "IsIn": [["word", "contains"]] }
+        "match": { "IsOptional": [], "IsIn": [["word", "contains"]] },
+        "sessionId": { "IsOptional": [], "IsString": [], "NoNulCharacter": [] },
+        "chatId": { "IsOptional": [], "IsString": [], "NoNulCharacter": [] },
+        "from": { "IsOptional": [], "IsString": [], "NoNulCharacter": [] },
+        "type": { "IsOptional": [], "IsString": [], "NoNulCharacter": [] }
       }
     },
     "redrive": {
