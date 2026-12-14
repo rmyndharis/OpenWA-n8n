@@ -652,6 +652,7 @@ Payload notes:
 - Forwarded messages carry `data.isForwarded: true` (omitted when not forwarded) and `data.forwardingScore` (when positive) on `message.received` and `message.sent` deliveries, and `isForwarded` / `forwardingScore` on **Message > Get History** items (server ≥ 0.29.1; stripped on `revoked` placeholders and not stored in **Message > List** rows).
 - On Baileys (server ≥ 0.34.0), a photo or video belonging to a WhatsApp album carries `data.album` (`{ id, index? }`, with `index` set only on albums sent through this gateway) on `message.received` and `message.sent`, and `metadata.album` on **Message > List** rows (`message.ack` can also reference the album header `id`).
 - On Baileys (server ≥ 0.34.0), an HD copy of a photo or video arrives as a separate message carrying `data.hdCopyOf` (the ID of the standard-quality message it copies) on `message.received` and `message.sent`, and `metadata.hdCopyOf` on **Message > List** rows; workflows wanting each picture or video once can skip messages where `hdCopyOf` is present.
+- On Baileys (server ≥ 0.38.0), a message sent from a Meta Click-to-WhatsApp ad or promoted Facebook post carries `data.adReferral` (`sourceType`, `sourceId`, `sourceUrl`, `sourceApp`, `title`, `body`, `mediaType`, `thumbnailUrl`, `ctwaClid`, `greetingMessageBody`, `automatedGreetingMessageShown`, `showAdAttribution`, `conversionSource`, and `entryPointConversion*` fields) on `message.received` and `message.sent`, and `metadata.adReferral` on **Message > List** rows. The sender's client supplies this unverified; read it with `fromMe`, and note it is stripped on `revoked` placeholders.
 - `session.restriction` deliveries (`data.kind`) and **Session > Get Status** / **List All** items (`restriction.kind`) report `reachout_timelock`, `tos_block`, `proxy_block` or `passkey_required`. `passkey_required` (server ≥ 0.30.0) means WhatsApp asks for a passkey to finish a Baileys device link, and it clears once the link reaches `ready`.
 - **Check Exists** returns `whatsappId`, the engine-canonical chat id, which may differ from the number you sent (for example an `@lid` id).
 - `chat.update` (server ≥ 0.37.0) carries the chat's whole state after the change: `data.chatId`, `data.muted`, `data.archived`, `data.muteExpiration` (epoch milliseconds, `0` for a mute with no end, absent when not muted) and `data.changedAt` (epoch milliseconds). Replace what you hold for the chat rather than merging. Deliveries are not ordered, so when two updates of one chat arrive out of order, keep the one with the larger `changedAt`.
@@ -676,7 +677,13 @@ The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessio
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.37.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `b37b04b8a41228fd8fbb0a011dcef70dbd4173a2`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.38.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `3917e71cecb9c59f918617ae35fc9c9f83caf0e8`.
+
+### OpenWA 0.38.0 behavior
+
+- On Baileys, **Message > Send Image**, **Message > Send Product**, **Message > Send Album**, **Message > Send Bulk** (image items), **Status > Send Image**, **Profile > Update Picture**, and **Group > Set Picture** reject SVGs and images over 50M pixels with `400` before writing to the socket (freeing any `Idempotency Key` on sends). Sticker and custom link-preview thumbnail conversions also reject images over 50M pixels with `400`, and answer `503` (nothing sent) when the image conversion queue is full.
+- On Baileys, a message sent from a Meta Click-to-WhatsApp ad or promoted Facebook post carries `data.adReferral` on `message.received` and `message.sent`, and `metadata.adReferral` on **Message > List** rows (sender-supplied and unverified; stripped on `revoked` placeholders).
+- Query filter parameters on **Message > List**, **Contact > List**, **Session > List All**, **Webhook > List Delivery Failures**, **Audit > List**, and **System > Search** reject non-scalar values and NUL bytes with `400`.
 
 ### OpenWA 0.37.0 behavior
 
@@ -732,7 +739,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 27 events of v0.37.0, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 27 events of v0.38.0, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -779,7 +786,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 ```
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
-- The contract check downloads twenty-two source files from the pinned release commit, including the `send-album` route/DTOs, album/HD message fields, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.37.0. Unit tests use the checked-in fixture and run without an upstream checkout.
+- The contract check downloads twenty-two source files from the pinned release commit, including the `send-album` route/DTOs, album/HD/`adReferral` message fields, search NUL filter validation, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.38.0. Unit tests use the checked-in fixture and run without an upstream checkout.
 - CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
 
 ## Contributing
