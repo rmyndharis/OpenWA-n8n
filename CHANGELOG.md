@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/rmyndharis/OpenWA-n8n/compare/v1.14.0...v1.15.0) (2026-12-14)
+
+
+### Features
+
+* support OpenWA 0.38.0 ([#99](https://github.com/rmyndharis/OpenWA-n8n/issues/99)) ([6a5f51e](https://github.com/rmyndharis/OpenWA-n8n/commit/6a5f51e68cfbfe63861b769c1e59289a086d372b))
+
 ## [1.14.0](https://github.com/rmyndharis/OpenWA-n8n/compare/v1.13.0...v1.14.0) (2026-12-11)
 
 
