@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const snapshot = JSON.parse(
-  await readFile(new URL('../test/fixtures/openwa-0.38.0.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../test/fixtures/openwa-0.39.2.json', import.meta.url), 'utf8'),
 );
 const paths = [
   'src/modules/webhook/dto/webhook.dto.ts',
@@ -23,7 +23,10 @@ const paths = [
   'src/modules/session/dto/session-response.dto.ts',
   'src/modules/session/dto/chat-summary.dto.ts',
   'src/modules/session/session.controller.ts',
+  'src/modules/session/session-engine-controls.ts',
+  'src/modules/session/push-name.util.ts',
   'src/modules/session/dto/session-actions-response.dto.ts',
+  'src/modules/catalog/catalog.service.ts',
   'src/modules/auth/api-key-permissions.ts',
   'src/modules/auth/dto/api-key.dto.ts',
   'src/modules/auth/auth-validate.controller.ts',
@@ -242,6 +245,75 @@ function route(source, className, methodName, parameterDecorator, dtoName, optio
   return result;
 }
 
+function methodQueries(source, className, methodName) {
+  const method = declaration(source, className).members.find(
+    (m) => ts.isMethodDeclaration(m) && m.name.getText() === methodName,
+  );
+  assert(method, `Missing method ${methodName}`);
+  return method.parameters
+    .flatMap((p) =>
+      decorators(p)
+        .filter((d) => d.name === 'Query')
+        .map((d) => d.args[0]),
+    )
+    .sort();
+}
+
+function conflictExceptionContract(source, className) {
+  const cls = declaration(source, className);
+  const extendsConflict = (cls.heritageClauses ?? []).some(
+    (h) =>
+      h.token === ts.SyntaxKind.ExtendsKeyword &&
+      h.types.some((t) => t.expression.getText() === 'ConflictException'),
+  );
+  assert(extendsConflict, `${className} must extend ConflictException`);
+  const ctor = cls.members.find(ts.isConstructorDeclaration);
+  assert(ctor?.body, `Missing constructor on ${className}`);
+  const superCall = ctor.body.statements
+    .filter(ts.isExpressionStatement)
+    .map((s) => s.expression)
+    .find((e) => ts.isCallExpression(e) && e.expression.kind === ts.SyntaxKind.SuperKeyword);
+  assert(
+    superCall &&
+      superCall.arguments.length === 1 &&
+      ts.isObjectLiteralExpression(superCall.arguments[0]),
+    `Missing super({...}) payload in ${className}`,
+  );
+  const props = new Map(
+    superCall.arguments[0].properties
+      .filter(ts.isPropertyAssignment)
+      .map((p) => [p.name.getText(), p.initializer]),
+  );
+  const statusCode = props.get('statusCode')?.getText();
+  const codeNode = props.get('code');
+  assert(statusCode, `Missing statusCode in ${className}`);
+  assert(codeNode && ts.isStringLiteral(codeNode), `Missing string literal code in ${className}`);
+  return { baseClass: 'ConflictException', statusCode, code: codeNode.text };
+}
+
+function methodThrowsWrapper(source, className, methodName, wrapperName) {
+  const method = declaration(source, className).members.find(
+    (m) => ts.isMethodDeclaration(m) && m.name.getText() === methodName,
+  );
+  assert(method?.body, `Missing method ${className}.${methodName}`);
+  let found = false;
+  function visit(node) {
+    if (
+      ts.isThrowStatement(node) &&
+      node.expression &&
+      ts.isCallExpression(node.expression) &&
+      node.expression.expression.getText() === wrapperName
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(method.body);
+  assert(found, `Missing throw ${wrapperName}(...) in ${className}.${methodName}`);
+  return wrapperName;
+}
+
 try {
   const sources = await Promise.all(
     paths.map(async (path) => {
@@ -274,7 +346,10 @@ try {
     sessionResponsesDto,
     chatSummaryDto,
     sessionController,
+    sessionEngineControls,
+    pushNameUtil,
     sessionActionsResponsesDto,
+    catalogService,
     apiKeyPermissions,
     apiKeyDto,
     authValidate,
@@ -474,6 +549,23 @@ try {
     ),
     sessionConfigKeys: stringArray(sessionConfigValidator, 'RECOGNISED_KEYS').sort(),
     sessionGetProxy: route(sessionController, 'SessionController', 'getProxy', ['sessionId']),
+    sessionStart: {
+      ...route(sessionController, 'SessionController', 'start', ['sessionId']),
+      queries: methodQueries(sessionController, 'SessionController', 'start'),
+    },
+    sessionCredentialsMissing: conflictExceptionContract(
+      sessionEngineControls,
+      'SessionCredentialsMissingException',
+    ),
+    sessionPushNameMaxLength: validationArgument(
+      initializer(pushNameUtil, 'SESSION_PUSH_NAME_MAX_LENGTH'),
+    ),
+    catalogSendProductSsrf: methodThrowsWrapper(
+      catalogService,
+      'CatalogService',
+      'sendProduct',
+      'clientFacingSsrfError',
+    ),
     sessionsOverviewFields: optionalDtoTypes(
       sessionActionsResponsesDto,
       'SessionsOverviewResponseDto',

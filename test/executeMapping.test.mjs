@@ -6945,3 +6945,42 @@ test('message/sendAlbum preserves the 409 ALBUM_PARTIALLY_SENT explanation acros
   });
   assert.ok(errorBranch.output[0][0].json.error.includes(partialMsg));
 });
+
+test('session/start omits relink query by default and sends qs.relink only for boolean true', async () => {
+  const defaultRun = await run({ resource: 'session', operation: 'start', sessionId: 'abc-123' });
+  const defaultCall = singleCall(defaultRun.ctx);
+  assert.equal(defaultCall.options.method, 'POST');
+  assert.equal(defaultCall.options.url, `${BASE}/api/sessions/abc-123/start`);
+  assert.equal(defaultCall.options.qs, undefined);
+
+  const falseRun = await run({
+    resource: 'session',
+    operation: 'start',
+    sessionId: 'abc-123',
+    relink: false,
+  });
+  assert.equal(singleCall(falseRun.ctx).options.qs, undefined);
+
+  const relinkRun = await run({
+    resource: 'session',
+    operation: 'start',
+    sessionId: 'abc-123',
+    relink: true,
+  });
+  const relinkCall = singleCall(relinkRun.ctx);
+  assert.equal(relinkCall.options.method, 'POST');
+  assert.equal(relinkCall.options.url, `${BASE}/api/sessions/abc-123/start`);
+  assert.deepEqual(relinkCall.options.qs, { relink: true });
+});
+
+for (const nonBoolean of ['false', 'true', 1, 0, null]) {
+  test(`session/start ignores non-boolean relink ${JSON.stringify(nonBoolean)}`, async () => {
+    const { ctx } = await run({
+      resource: 'session',
+      operation: 'start',
+      sessionId: 'abc-123',
+      relink: nonBoolean,
+    });
+    assert.equal(singleCall(ctx).options.qs, undefined);
+  });
+}
