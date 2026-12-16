@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 // Imports the compiled output, so run `npm run build` before this test.
+import { createRequire } from 'node:module';
 import * as nodeModule from '../dist/nodes/OpenWa/OpenWa.node.js';
 
+const { NodeApiError } = createRequire(import.meta.url)('n8n-workflow');
 const { OpenWa } = nodeModule;
 
 // What a failed item looks like when the user keeps going past it, and which input item it
@@ -139,3 +141,89 @@ test('a validation failure on the last of three items is attributed to it', asyn
   );
   assert.equal(ctx.calls.length, 2);
 });
+
+for (const [label, itemParams, serverError] of [
+  [
+    'session/start 409 SESSION_CREDENTIALS_ON_OTHER_NODE',
+    { resource: 'session', operation: 'start', sessionId: 'abc-123' },
+    {
+      status: 409,
+      data: {
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'SESSION_CREDENTIALS_ON_OTHER_NODE',
+        pairedNodeId: 'pod-0',
+        message:
+          "Session abc-123 has stored credentials on node 'pod-0' and are not available on this node; route the request to that node or pass relink=true to pair fresh on this node",
+      },
+    },
+  ],
+  [
+    'message/sendProduct 400 SSRF refusal',
+    {
+      resource: 'message',
+      operation: 'sendProduct',
+      sessionId: 'abc-123',
+      chatId: '1@c.us',
+      productId: 'prod-1',
+    },
+    {
+      status: 400,
+      data: {
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'Destination address is not allowed',
+      },
+    },
+  ],
+]) {
+  test(`${label} throws NodeApiError and surfaces explanation under continueOnFail`, async () => {
+    const expectedMessage = serverError.data.message;
+    const makeServerCtx = ({ continueOnFail, onError } = {}) => ({
+      getTimezone: () => 'UTC',
+      getInputData: () => [{ json: {} }],
+      getNodeParameter: (name, _i, fallback) =>
+        name in itemParams ? itemParams[name] : fallback,
+      getCredentials: async () => ({ serverUrl: 'http://localhost:2785' }),
+      continueOnFail: () => continueOnFail,
+      getNode: () => ({
+        id: 'node-1',
+        name: 'OpenWA',
+        type: 'n8n-nodes-openwa.openWa',
+        typeVersion: 2,
+        position: [0, 0],
+        parameters: {},
+        onError,
+      }),
+      helpers: {
+        httpRequestWithAuthentication: async () => {
+          throw Object.assign(new Error(`Request failed with status code ${serverError.status}`), {
+            response: serverError,
+          });
+        },
+      },
+    });
+
+    let thrown;
+    try {
+      await new OpenWa().execute.call(makeServerCtx({ continueOnFail: false }));
+    } catch (error) {
+      thrown = error;
+    }
+    assert.ok(thrown instanceof NodeApiError);
+    assert.equal(thrown.description, expectedMessage);
+
+    const [regular] = await new OpenWa().execute.call(
+      makeServerCtx({ continueOnFail: true, onError: 'continueRegularOutput' }),
+    );
+    assert.deepEqual(sorted(regular[0].json), ['description', 'error']);
+    assert.equal(regular[0].json.error, thrown.message);
+    assert.equal(regular[0].json.description, expectedMessage);
+
+    const [errorOut] = await new OpenWa().execute.call(
+      makeServerCtx({ continueOnFail: true, onError: 'continueErrorOutput' }),
+    );
+    assert.deepEqual(sorted(errorOut[0].json), ['error']);
+    assert.equal(errorOut[0].json.error, `${thrown.message}: ${expectedMessage}`);
+  });
+}

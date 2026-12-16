@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.38.0.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.39.2.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 
@@ -131,6 +131,19 @@ test('OpenWA 0.30.3 session link preview is a three-state Update Config field', 
   assert.equal(preview.type, 'options');
   assert.deepEqual(preview.options.map((o) => o.value), ['default', 'yes', 'no']);
   assert.equal(preview.default, 'default');
+});
+
+test('OpenWA 0.39.0 Session Start exposes the Relink boolean toggle', () => {
+  const relink = properties.find((p) => p.name === 'relink');
+  assert.ok(relink);
+  assert.equal(relink.type, 'boolean');
+  assert.equal(relink.default, false);
+  assert.deepEqual(relink.displayOptions.show, {
+    resource: ['session'],
+    operation: ['start'],
+  });
+  assert.match(relink.description, /SESSION_CREDENTIALS_ON_OTHER_NODE/);
+  assert.match(relink.description, /\?relink=true/);
 });
 
 function upstreamSources() {
@@ -334,8 +347,34 @@ function upstreamSources() {
     'src/modules/session/session.controller.ts': `
       @Controller('sessions')
       export class SessionController {
+        @Post(':sessionId/start') @RequireRole(ApiKeyRole.OPERATOR)
+        start(@Param('sessionId', SessionIdPipe) id: string, @Query('relink') relink?: string | string[]) {}
         @Get(':sessionId/proxy') @RequireRole(ApiKeyRole.ADMIN) @RequireUnscopedKey()
         getProxy(@Param('sessionId', SessionIdPipe) id: string) {}
+      }`,
+    'src/modules/session/session-engine-controls.ts': `
+      export class SessionCredentialsMissingException extends ConflictException {
+        constructor(sessionId: string, pairedNodeId?: string | null) {
+          super({
+            statusCode: HttpStatus.CONFLICT,
+            error: 'Conflict',
+            code: 'SESSION_CREDENTIALS_ON_OTHER_NODE',
+            ...(pairedNodeId ? { pairedNodeId } : {}),
+            message: 'Session has stored credentials on another node',
+          });
+        }
+      }`,
+    'src/modules/session/push-name.util.ts': `
+      export const SESSION_PUSH_NAME_MAX_LENGTH = 100;`,
+    'src/modules/catalog/catalog.service.ts': `
+      export class CatalogService {
+        async sendProduct(sessionId: string, to: string, productId: string, body?: string) {
+          try {
+            return {};
+          } catch (error) {
+            throw clientFacingSsrfError(error);
+          }
+        }
       }`,
     'src/modules/session/dto/session-actions-response.dto.ts': `
       export class SessionsOverviewResponseDto {
@@ -368,7 +407,7 @@ function checkContract(t, change) {
 test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /0\.38\.0/);
+  assert.match(result.stdout, /0\.39\.2/);
 });
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
@@ -460,6 +499,15 @@ for (const [label, file, before, after] of [
   ['session getProxy path', 'src/modules/session/session.controller.ts', ':sessionId/proxy', ':sessionId/egress'],
   ['session getProxy role', 'src/modules/session/session.controller.ts', '@RequireRole(ApiKeyRole.ADMIN)', '@RequireRole(ApiKeyRole.OPERATOR)'],
   ['session getProxy unscoped requirement', 'src/modules/session/session.controller.ts', '@RequireUnscopedKey()', ''],
+  ['session start method', 'src/modules/session/session.controller.ts', "@Post(':sessionId/start')", "@Put(':sessionId/start')"],
+  ['session start path', 'src/modules/session/session.controller.ts', ':sessionId/start', ':sessionId/boot'],
+  ['session start role', 'src/modules/session/session.controller.ts', "@Post(':sessionId/start') @RequireRole(ApiKeyRole.OPERATOR)", "@Post(':sessionId/start') @RequireRole(ApiKeyRole.ADMIN)"],
+  ['session start relink query', 'src/modules/session/session.controller.ts', "@Query('relink')", "@Query('force')"],
+  ['session credentials missing base class', 'src/modules/session/session-engine-controls.ts', 'extends ConflictException', 'extends BadRequestException'],
+  ['session credentials missing status code', 'src/modules/session/session-engine-controls.ts', 'HttpStatus.CONFLICT', 'HttpStatus.BAD_REQUEST'],
+  ['session credentials missing error code', 'src/modules/session/session-engine-controls.ts', "code: 'SESSION_CREDENTIALS_ON_OTHER_NODE'", "code: 'SESSION_ELSEWHERE'"],
+  ['session pushName max length', 'src/modules/session/push-name.util.ts', 'SESSION_PUSH_NAME_MAX_LENGTH = 100', 'SESSION_PUSH_NAME_MAX_LENGTH = 64'],
+  ['catalog sendProduct SSRF wrapper', 'src/modules/catalog/catalog.service.ts', 'throw clientFacingSsrfError(error);', 'throw error;'],
   ['sessions overview memoryUsage field', 'src/modules/session/dto/session-actions-response.dto.ts', 'memoryUsage?: SessionMemoryUsageDto;', ''],
   ['sessions overview memoryUsage optionality', 'src/modules/session/dto/session-actions-response.dto.ts', 'memoryUsage?: SessionMemoryUsageDto;', 'memoryUsage!: SessionMemoryUsageDto;'],
   ['sessions overview memoryUsage type', 'src/modules/session/dto/session-actions-response.dto.ts', 'memoryUsage?: SessionMemoryUsageDto;', 'memoryUsage?: string;'],

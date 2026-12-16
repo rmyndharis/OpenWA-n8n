@@ -326,6 +326,16 @@ class OpenWa {
                     description: 'The UUID of the session (returned by Create / Get Status / List All). Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
                 },
                 {
+                    displayName: 'Relink',
+                    name: 'relink',
+                    type: 'boolean',
+                    default: false,
+                    displayOptions: {
+                        show: { resource: ['session'], operation: ['start'] },
+                    },
+                    description: 'Whether to force fresh QR pairing on this node when stored credentials belong to an unavailable peer pod. In multi-replica HA deployments (MAIN_DATABASE_TYPE=postgres with per-pod auth volumes), Start fails with 409 Conflict (code: SESSION_CREDENTIALS_ON_OTHER_NODE) instead of silently re-pairing; turning this on sends ?relink=true (OpenWA 0.39.0 or later) to clear prior node affinity once pairing succeeds and start fresh QR pairing on the answering pod.',
+                },
+                {
                     displayName: 'Session Name',
                     name: 'sessionName',
                     type: 'string',
@@ -1394,7 +1404,7 @@ class OpenWa {
                     default: '',
                     required: true,
                     displayOptions: { show: { resource: ['message'], operation: ['sendProduct'] } },
-                    description: "The ID of the product in this account's catalog. A product with no image cannot be sent as a card, which the server reports as a 400.",
+                    description: "The ID of the product in this account's catalog. A product with no image cannot be sent as a card, which the server reports as a 400. On OpenWA 0.39.2 or later, a product whose image URL is rejected by the gateway's SSRF guard also fails with 400 (Destination address is not allowed), with nothing sent and send pacing freed.",
                 },
                 {
                     displayName: 'Message',

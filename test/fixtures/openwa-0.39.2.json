@@ -1,6 +1,6 @@
 {
-  "version": "0.38.0",
-  "commit": "3917e71cecb9c59f918617ae35fc9c9f83caf0e8",
+  "version": "0.39.2",
+  "commit": "50fa8df1692ce26773baa6afe7888212e058545a",
   "repository": "rmyndharis/OpenWA",
   "contract": {
     "webhookEvents": [
@@ -88,6 +88,16 @@
     "sessionGetProxy": {
       "method": "GET", "path": "sessions/:sessionId/proxy", "role": "ApiKeyRole.ADMIN", "unscoped": true
     },
+    "sessionStart": {
+      "method": "POST", "path": "sessions/:sessionId/start", "role": "ApiKeyRole.OPERATOR", "queries": ["relink"]
+    },
+    "sessionCredentialsMissing": {
+      "baseClass": "ConflictException",
+      "statusCode": "HttpStatus.CONFLICT",
+      "code": "SESSION_CREDENTIALS_ON_OTHER_NODE"
+    },
+    "sessionPushNameMaxLength": 100,
+    "catalogSendProductSsrf": "clientFacingSsrfError",
     "sessionsOverviewFields": { "memoryUsage": "SessionMemoryUsageDto" },
     "chatSummaryFields": { "phone": "string" },
     "bulkMessages": { "IsArray": [], "ArrayMaxSize": [100], "IsObject": [{ "each": true }] },

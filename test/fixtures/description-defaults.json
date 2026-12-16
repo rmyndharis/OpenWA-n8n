@@ -242,6 +242,7 @@
   "openWa:proxyUrl@session/updateProxy": {"default":""},
   "openWa:quotedMessageId@message/reply": {"default":""},
   "openWa:readMessageIds@chat/markRead": {"default":""},
+  "openWa:relink@session/start": {"default":false},
   "openWa:resource@*/*": {"default":"message","options":["apiKey","automationRule","call","catalog","channel","chat","contact","group","label","media","message","observability","presence","profile","session","status","system","template","webhook"]},
   "openWa:ruleConditions@automationRule/create": {"default":""},
   "openWa:ruleId@automationRule/delete": {"default":""},

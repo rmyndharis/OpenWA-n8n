@@ -140,8 +140,21 @@ export async function buildSessionRequest(
   switch (operation) {
     case 'getStatus':
       return { endpoint: `/api/sessions/${sessionId}`, method: 'GET', body: {} };
-    case 'start':
-      return { endpoint: `/api/sessions/${sessionId}/start`, method: 'POST', body: {} };
+    case 'start': {
+      // Compared against true rather than read for truthiness: relink=true clears
+      // paired-node affinity once initialized and starts fresh QR pairing, so an
+      // expression yielding 'false' must never trigger it. Omit qs when false so
+      // OpenWA servers older than 0.39.0 see the unchanged request.
+      const relink = this.getNodeParameter('relink', itemIndex, false) === true;
+      return relink
+        ? {
+            endpoint: `/api/sessions/${sessionId}/start`,
+            method: 'POST',
+            body: {},
+            qs: { relink: true },
+          }
+        : { endpoint: `/api/sessions/${sessionId}/start`, method: 'POST', body: {} };
+    }
     case 'stop':
       return { endpoint: `/api/sessions/${sessionId}/stop`, method: 'POST', body: {} };
     case 'forceKill':
