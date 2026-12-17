@@ -615,3 +615,28 @@ export function toStringList(raw: unknown, label: string): string[] {
     .map((v) => v.trim())
     .filter(Boolean);
 }
+
+const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{1,255}$/;
+
+/**
+ * Reads the optional Idempotency Key parameter and returns the `Idempotency-Key`
+ * header map when set. Refuses whitespace, control characters, non-ASCII text,
+ * non-strings, or keys longer than 255 characters before any request is sent.
+ */
+export function readIdempotencyKeyHeader(
+  ctx: IExecuteFunctions,
+  itemIndex: number,
+): Record<string, string> | undefined {
+  const key = ctx.getNodeParameter('idempotencyKey', itemIndex, '');
+  if (key === '') {
+    return undefined;
+  }
+  if (typeof key !== 'string' || !IDEMPOTENCY_KEY_PATTERN.test(key)) {
+    throw new NodeOperationError(
+      ctx.getNode(),
+      'Idempotency Key must contain 1-255 visible ASCII characters without spaces',
+      { itemIndex },
+    );
+  }
+  return { 'Idempotency-Key': key };
+}

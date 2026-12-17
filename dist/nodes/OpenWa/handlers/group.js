@@ -76,10 +76,13 @@ async function buildGroupRequest(operation, itemIndex) {
         if ((0, params_1.textLength)(name) > MAX_NAME_LENGTH) {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), `Group name cannot exceed ${MAX_NAME_LENGTH} characters`, { itemIndex });
         }
+        const participants = getParticipants.call(this, itemIndex);
+        const headers = (0, params_1.readIdempotencyKeyHeader)(this, itemIndex);
         return {
             endpoint: base,
             method: 'POST',
-            body: { name, participants: getParticipants.call(this, itemIndex) },
+            body: { name, participants },
+            ...(headers ? { headers } : {}),
         };
     }
     if (operation === 'join') {

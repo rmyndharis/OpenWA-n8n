@@ -10,6 +10,7 @@ import {
   textLength,
   inviteCodeFrom,
   isTemplateExpression,
+  readIdempotencyKeyHeader,
 } from './params';
 import { assertImageMedia, resolveMediaSource, type MediaParamNames } from '../media';
 import type { RequestSpec } from './types';
@@ -117,10 +118,13 @@ export async function buildGroupRequest(
         { itemIndex },
       );
     }
+    const participants = getParticipants.call(this, itemIndex);
+    const headers = readIdempotencyKeyHeader(this, itemIndex);
     return {
       endpoint: base,
       method: 'POST',
-      body: { name, participants: getParticipants.call(this, itemIndex) },
+      body: { name, participants },
+      ...(headers ? { headers } : {}),
     };
   }
 

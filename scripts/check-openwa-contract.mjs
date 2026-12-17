@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const snapshot = JSON.parse(
-  await readFile(new URL('../test/fixtures/openwa-0.39.2.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../test/fixtures/openwa-0.40.0.json', import.meta.url), 'utf8'),
 );
 const paths = [
   'src/modules/webhook/dto/webhook.dto.ts',
@@ -12,6 +12,7 @@ const paths = [
   'src/modules/webhook/webhooks-list.controller.ts',
   'src/modules/group/group.controller.ts',
   'src/modules/group/dto/group.dto.ts',
+  'src/modules/status/status.controller.ts',
   'src/modules/message/dto/send-message.dto.ts',
   'src/modules/search/search.controller.ts',
   'src/modules/search/dto/search-query.dto.ts',
@@ -239,6 +240,9 @@ function route(source, className, methodName, parameterDecorator, dtoName, optio
   if ((Array.isArray(parameterDecorator) || options.includeChatScope) && chatScoped !== undefined) {
     result.chatScoped = chatScoped;
   }
+  if (options.includeIdempotent && metadata.some((d) => d.name === 'IdempotentSend')) {
+    result.idempotent = true;
+  }
   if (metadata.some((d) => d.name === 'RequireUnscopedKey')) result.unscoped = true;
   if (metadata.some((d) => d.name === 'CapabilityAgnostic')) result.capabilityAgnostic = true;
   if ([...decorators(controller), ...metadata].some((d) => d.name === 'Public')) result.public = true;
@@ -335,6 +339,7 @@ try {
     webhooksList,
     group,
     groupDto,
+    statusController,
     sendDto,
     search,
     searchDto,
@@ -447,11 +452,14 @@ try {
   assert(ts.isStringLiteral(partialSendCodeNode), 'Missing ALBUM_PARTIALLY_SENT code');
   route(message, 'MessageController', 'sendText', 'Body', 'SendTextMessageDto');
   const messageController = declaration(message, 'MessageController');
+  const statusControllerDecl = declaration(statusController, 'StatusController');
   const webhookController = declaration(webhooksList, 'WebhooksListController');
   const messagePath = decorators(messageController).find((d) => d.name === 'Controller')?.args[0];
+  const statusPath = decorators(statusControllerDecl).find((d) => d.name === 'Controller')?.args[0];
   const webhookPath = decorators(webhookController).find((d) => d.name === 'Controller')?.args[0];
-  assert(messagePath && webhookPath, 'Missing controller prefix');
+  assert(messagePath && statusPath && webhookPath, 'Missing controller prefix');
   const methods = messageController.members.filter(ts.isMethodDeclaration);
+  const statusMethods = statusControllerDecl.members.filter(ts.isMethodDeclaration);
   const list = methods.find((m) =>
     decorators(m).some((d) => d.name === 'Get' && d.args.length === 0),
   );
@@ -484,6 +492,14 @@ try {
       .filter((m) => decorators(m).some((d) => d.name === 'IdempotentSend'))
       .map((m) => decorators(m).find((d) => d.name === 'Post')?.args[0])
       .sort(),
+    statusPath,
+    statusIdempotentSendPaths: statusMethods
+      .filter((m) => decorators(m).some((d) => d.name === 'IdempotentSend'))
+      .map((m) => decorators(m).find((d) => d.name === 'Post')?.args[0])
+      .sort(),
+    groupCreate: route(group, 'GroupController', 'create', 'Body', 'CreateGroupDto', {
+      includeIdempotent: true,
+    }),
     sendAlbum: {
       ...route(message, 'MessageController', 'sendAlbum', 'Body', 'SendAlbumMessageDto', {
         includeChatScope: true,
@@ -556,6 +572,10 @@ try {
     sessionCredentialsMissing: conflictExceptionContract(
       sessionEngineControls,
       'SessionCredentialsMissingException',
+    ),
+    sessionCredentialsSuperseded: conflictExceptionContract(
+      sessionEngineControls,
+      'SessionCredentialsSupersededException',
     ),
     sessionPushNameMaxLength: validationArgument(
       initializer(pushNameUtil, 'SESSION_PUSH_NAME_MAX_LENGTH'),

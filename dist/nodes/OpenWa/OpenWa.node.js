@@ -333,7 +333,7 @@ class OpenWa {
                     displayOptions: {
                         show: { resource: ['session'], operation: ['start'] },
                     },
-                    description: 'Whether to force fresh QR pairing on this node when stored credentials belong to an unavailable peer pod. In multi-replica HA deployments (MAIN_DATABASE_TYPE=postgres with per-pod auth volumes), Start fails with 409 Conflict (code: SESSION_CREDENTIALS_ON_OTHER_NODE) instead of silently re-pairing; turning this on sends ?relink=true (OpenWA 0.39.0 or later) to clear prior node affinity once pairing succeeds and start fresh QR pairing on the answering pod.',
+                    description: 'Whether to force fresh QR pairing on this node when stored credentials belong to an unavailable peer pod or were superseded by a newer pairing. In multi-replica HA deployments (MAIN_DATABASE_TYPE=postgres with NODE_URL and per-pod auth volumes), Start fails with 409 Conflict (code: SESSION_CREDENTIALS_ON_OTHER_NODE, or SESSION_CREDENTIALS_SUPERSEDED on OpenWA 0.40.0 or later) instead of silently re-pairing; turning this on sends ?relink=true (OpenWA 0.39.0 or later) to clear prior node affinity once pairing succeeds and start fresh QR pairing on the answering pod.',
                 },
                 {
                     displayName: 'Session Name',
@@ -2056,6 +2056,16 @@ class OpenWa {
                     description: 'WhatsApp IDs of the participants (max 256): phone numbers with their country code, @c.us or @lid. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Add/remove/promote/demote report per-participant outcomes in results[]; check those rather than the top-level success.',
                 },
                 {
+                    displayName: 'Idempotency Key',
+                    name: 'idempotencyKey',
+                    type: 'string',
+                    default: '',
+                    displayOptions: {
+                        show: { resource: ['group'], operation: ['create'] },
+                    },
+                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same group creation with the same key within 24 hours returns the first result without creating the group again. Keys are unique per session: use a distinct key for each intended group, and reuse it only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain creation returns 409. Older servers ignore the header.',
+                },
+                {
                     displayName: 'Invite Code',
                     name: 'groupInviteCode',
                     type: 'string',
@@ -3198,6 +3208,19 @@ class OpenWa {
                         },
                     },
                     description: "Who may see this status (max 256, @c.us with the country code or @lid, never a group). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Required on the Baileys engine, which is the only engine that honors it. On whatsapp-web.js the list is ignored and the status goes to that account's usual status audience regardless, so do not rely on it to limit who sees it there.",
+                },
+                {
+                    displayName: 'Idempotency Key',
+                    name: 'idempotencyKey',
+                    type: 'string',
+                    default: '',
+                    displayOptions: {
+                        show: {
+                            resource: ['status'],
+                            operation: ['sendText', 'sendImage', 'sendVideo', 'sendVoice'],
+                        },
+                    },
+                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same status post with the same key within 24 hours returns the first result without posting again. Keys are unique per session: use a distinct key for each intended status post, and reuse it only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain post returns 409. Older servers ignore the header.',
                 },
                 {
                     displayName: 'Image Source',

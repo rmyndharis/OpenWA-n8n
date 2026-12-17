@@ -159,6 +159,34 @@ for (const [label, itemParams, serverError] of [
     },
   ],
   [
+    'session/start 409 SESSION_CREDENTIALS_SUPERSEDED',
+    { resource: 'session', operation: 'start', sessionId: 'abc-123' },
+    {
+      status: 409,
+      data: {
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'SESSION_CREDENTIALS_SUPERSEDED',
+        pairedNodeId: 'pod-1',
+        message:
+          "Session abc-123: the credentials on this node differ from the set recorded at its last READY on node 'pod-1'; start it there",
+      },
+    },
+  ],
+  [
+    'session/delete 503 paired node unreachable',
+    { resource: 'session', operation: 'delete', sessionId: 'abc-123' },
+    {
+      status: 503,
+      data: {
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message:
+          "Session abc-123 has stored credentials on node 'pod-0', which could not be reached; delete it once that node is back or relink first",
+      },
+    },
+  ],
+  [
     'message/sendProduct 400 SSRF refusal',
     {
       resource: 'message',

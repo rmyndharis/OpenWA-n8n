@@ -10,6 +10,7 @@ import {
   assertFiniteNumber,
   assertNotOpaque,
   isFullJid,
+  readIdempotencyKeyHeader,
   requireFullJid,
   requireText,
   toQueryParams,
@@ -882,16 +883,9 @@ export async function buildMessageRequest(
 
   const spec: RequestSpec = { endpoint, method: 'POST', body };
   if (IDEMPOTENT_SENDS.has(operation)) {
-    const key = this.getNodeParameter('idempotencyKey', itemIndex, '');
-    if (key !== '') {
-      if (typeof key !== 'string' || !/^[\x21-\x7E]{1,255}$/.test(key)) {
-        throw new NodeOperationError(
-          this.getNode(),
-          'Idempotency Key must contain 1-255 visible ASCII characters without spaces',
-          { itemIndex },
-        );
-      }
-      spec.headers = { 'Idempotency-Key': key };
+    const headers = readIdempotencyKeyHeader(this, itemIndex);
+    if (headers) {
+      spec.headers = headers;
     }
   }
   return spec;

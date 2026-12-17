@@ -264,6 +264,52 @@ test('the maximum idempotency key is accepted and hidden keys do not affect mess
   assert.equal(singleCall((await run({ ...params, operation: 'react', messageId: 'wa-ref-1', emoji: '', idempotencyKey: 'order-42' })).ctx).options.headers['Idempotency-Key'], undefined);
 });
 
+const STATUS_IDEMPOTENT_CASES = [
+  ['sendText', { statusText: 'Good morning' }],
+  ['sendImage', { statusImageSource: 'url', statusImageUrl: 'https://example.test/story.jpg' }],
+  ['sendVideo', { statusVideoSource: 'url', statusVideoUrl: 'https://example.test/story.mp4' }],
+  ['sendVoice', { statusVoiceSource: 'url', statusVoiceUrl: 'https://example.test/story.ogg' }],
+];
+
+for (const [operation, fields] of STATUS_IDEMPOTENT_CASES) {
+  test(`status/${operation} passes Idempotency-Key when set and omits it when empty`, async () => {
+    const baseParams = { resource: 'status', operation, sessionId: 'abc-123', ...fields };
+    const { ctx } = await run({ ...baseParams, idempotencyKey: 'story-2026-12-17' });
+    const { options } = singleCall(ctx);
+    assert.equal(options.headers['Idempotency-Key'], 'story-2026-12-17');
+    assert.equal(options.body.idempotencyKey, undefined);
+    const { ctx: emptyCtx } = await run(baseParams);
+    assert.equal(singleCall(emptyCtx).options.headers['Idempotency-Key'], undefined);
+  });
+}
+
+test('status non-send operations ignore hidden idempotency keys and invalid status keys fail before sending', async () => {
+  const { ctx: deleteCtx } = await run({ resource: 'status', operation: 'delete', sessionId: 'abc-123', statusId: 'st-1', idempotencyKey: 'story-1' });
+  assert.equal(singleCall(deleteCtx).options.headers['Idempotency-Key'], undefined);
+
+  const badCtx = makeCtx({ params: { resource: 'status', operation: 'sendText', sessionId: 'abc-123', statusText: 'hi', idempotencyKey: 'bad key' } });
+  await assert.rejects(new OpenWa().execute.call(badCtx), /Idempotency Key/);
+  assert.equal(badCtx.calls.length, 0);
+});
+
+test('group/create passes Idempotency-Key when set, omits it when empty, rejects invalid keys, and group/join ignores hidden keys', async () => {
+  const createParams = { resource: 'group', operation: 'create', sessionId: 'abc-123', groupName: 'Launch Team', groupParticipants: '628123456789@c.us' };
+  const { ctx } = await run({ ...createParams, idempotencyKey: 'group-launch-1' });
+  const { options } = singleCall(ctx);
+  assert.equal(options.headers['Idempotency-Key'], 'group-launch-1');
+  assert.equal(options.body.idempotencyKey, undefined);
+
+  const { ctx: emptyCtx } = await run(createParams);
+  assert.equal(singleCall(emptyCtx).options.headers['Idempotency-Key'], undefined);
+
+  const badCtx = makeCtx({ params: { ...createParams, idempotencyKey: 'has space' } });
+  await assert.rejects(new OpenWa().execute.call(badCtx), /Idempotency Key/);
+  assert.equal(badCtx.calls.length, 0);
+
+  const { ctx: joinCtx } = await run({ resource: 'group', operation: 'join', sessionId: 'abc-123', groupInviteCode: 'INV123', idempotencyKey: 'group-launch-1' });
+  assert.equal(singleCall(joinCtx).options.headers['Idempotency-Key'], undefined);
+});
+
 test('message list converts time bounds in the workflow timezone and preserves every new filter', async () => {
   const { ctx } = await run({ resource: 'message', operation: 'list', sessionId: 'abc-123', messageListOptions: { since: '2026-10-01T09:00:00', until: '2026-10-02T09:00:00Z', direction: 'incoming', orderBy: 'timestamp', type: 'poll', messageId: 'wa-ref-1', inlineMedia: false, offset: 0 } }, { timezone: 'Asia/Jakarta' });
   assert.deepEqual(singleCall(ctx).options.qs, { since: 1790820000000, until: 1790931600000, direction: 'incoming', orderBy: 'timestamp', type: 'poll', messageId: 'wa-ref-1', inlineMedia: false, offset: 0 });

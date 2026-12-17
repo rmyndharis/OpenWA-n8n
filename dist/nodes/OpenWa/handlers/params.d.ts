@@ -142,3 +142,9 @@ export declare function toEpochMs(ctx: IExecuteFunctions, raw: unknown, label: s
  */
 export declare function optionalNonBlank(ctx: IExecuteFunctions, value: string | undefined, label: string, itemIndex: number, maxLength?: number, remedy?: string): string | undefined;
 export declare function toStringList(raw: unknown, label: string): string[];
+/**
+ * Reads the optional Idempotency Key parameter and returns the `Idempotency-Key`
+ * header map when set. Refuses whitespace, control characters, non-ASCII text,
+ * non-strings, or keys longer than 255 characters before any request is sent.
+ */
+export declare function readIdempotencyKeyHeader(ctx: IExecuteFunctions, itemIndex: number): Record<string, string> | undefined;
