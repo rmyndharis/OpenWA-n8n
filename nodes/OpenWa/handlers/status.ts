@@ -2,7 +2,14 @@ import type { IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import { resolveMediaSource, type MediaParamNames } from '../media';
-import { requireJid, requireText, toStringList, asText, textLength } from './params';
+import {
+  asText,
+  readIdempotencyKeyHeader,
+  requireJid,
+  requireText,
+  textLength,
+  toStringList,
+} from './params';
 import type { RequestSpec } from './types';
 
 const STATUS_IMAGE_MEDIA: MediaParamNames = {
@@ -145,7 +152,13 @@ export async function buildStatusRequest(
       if (recipients) {
         body.recipients = recipients;
       }
-      return { endpoint: `${base}/send-text`, method: 'POST', body };
+      const headers = readIdempotencyKeyHeader(this, itemIndex);
+      return {
+        endpoint: `${base}/send-text`,
+        method: 'POST',
+        body,
+        ...(headers ? { headers } : {}),
+      };
     }
 
     case 'sendVoice': {
@@ -170,7 +183,13 @@ export async function buildStatusRequest(
       if (recipients) {
         body.recipients = recipients;
       }
-      return { endpoint: `${base}/send-voice`, method: 'POST', body };
+      const headers = readIdempotencyKeyHeader(this, itemIndex);
+      return {
+        endpoint: `${base}/send-voice`,
+        method: 'POST',
+        body,
+        ...(headers ? { headers } : {}),
+      };
     }
 
     case 'sendImage':
@@ -193,10 +212,12 @@ export async function buildStatusRequest(
       if (recipients) {
         body.recipients = recipients;
       }
+      const headers = readIdempotencyKeyHeader(this, itemIndex);
       return {
         endpoint: `${base}/${isImage ? 'send-image' : 'send-video'}`,
         method: 'POST',
         body,
+        ...(headers ? { headers } : {}),
       };
     }
 

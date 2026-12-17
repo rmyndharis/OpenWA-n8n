@@ -107,7 +107,13 @@ async function buildStatusRequest(operation, itemIndex) {
             if (recipients) {
                 body.recipients = recipients;
             }
-            return { endpoint: `${base}/send-text`, method: 'POST', body };
+            const headers = (0, params_1.readIdempotencyKeyHeader)(this, itemIndex);
+            return {
+                endpoint: `${base}/send-text`,
+                method: 'POST',
+                body,
+                ...(headers ? { headers } : {}),
+            };
         }
         case 'sendVoice': {
             // Like the image and video sends, the media nests under its own key rather
@@ -123,7 +129,13 @@ async function buildStatusRequest(operation, itemIndex) {
             if (recipients) {
                 body.recipients = recipients;
             }
-            return { endpoint: `${base}/send-voice`, method: 'POST', body };
+            const headers = (0, params_1.readIdempotencyKeyHeader)(this, itemIndex);
+            return {
+                endpoint: `${base}/send-voice`,
+                method: 'POST',
+                body,
+                ...(headers ? { headers } : {}),
+            };
         }
         case 'sendImage':
         case 'sendVideo': {
@@ -140,10 +152,12 @@ async function buildStatusRequest(operation, itemIndex) {
             if (recipients) {
                 body.recipients = recipients;
             }
+            const headers = (0, params_1.readIdempotencyKeyHeader)(this, itemIndex);
             return {
                 endpoint: `${base}/${isImage ? 'send-image' : 'send-video'}`,
                 method: 'POST',
                 body,
+                ...(headers ? { headers } : {}),
             };
         }
         default:

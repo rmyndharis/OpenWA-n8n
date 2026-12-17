@@ -1,6 +1,6 @@
 {
-  "version": "0.39.2",
-  "commit": "50fa8df1692ce26773baa6afe7888212e058545a",
+  "version": "0.40.0",
+  "commit": "2ebdf495b0179c3a13bbaa62d85ded6bbe3091fb",
   "repository": "rmyndharis/OpenWA",
   "contract": {
     "webhookEvents": [
@@ -23,6 +23,14 @@
       "click-button", "forward", "reply", "send-album", "send-audio", "send-contact", "send-document",
       "send-image", "send-location", "send-poll", "send-sticker", "send-template", "send-text", "send-video"
     ],
+    "statusPath": "sessions/:sessionId/status",
+    "statusIdempotentSendPaths": ["send-image", "send-text", "send-video", "send-voice"],
+    "groupCreate": {
+      "method": "POST",
+      "path": "sessions/:sessionId/groups",
+      "role": "ApiKeyRole.OPERATOR",
+      "idempotent": true
+    },
     "sendAlbum": {
       "method": "POST",
       "path": "sessions/:sessionId/messages/send-album",
@@ -95,6 +103,11 @@
       "baseClass": "ConflictException",
       "statusCode": "HttpStatus.CONFLICT",
       "code": "SESSION_CREDENTIALS_ON_OTHER_NODE"
+    },
+    "sessionCredentialsSuperseded": {
+      "baseClass": "ConflictException",
+      "statusCode": "HttpStatus.CONFLICT",
+      "code": "SESSION_CREDENTIALS_SUPERSEDED"
     },
     "sessionPushNameMaxLength": 100,
     "catalogSendProductSsrf": "clientFacingSsrfError",

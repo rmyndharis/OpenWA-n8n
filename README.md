@@ -492,7 +492,7 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 
 **Idempotent sends (v0.25.0).**
 
-- Idempotency Key is optional on Send Text, Image, Video, Audio, Document, Sticker, Location, Contact, Poll, Template, Reply, Forward (server ≥ 0.25.0), Click Button (server ≥ 0.32.0) and Send Album (server ≥ 0.34.0).
+- Idempotency Key is optional on Send Text, Image, Video, Audio, Document, Sticker, Location, Contact, Poll, Template, Reply, Forward (server ≥ 0.25.0), Click Button (server ≥ 0.32.0), Send Album (server ≥ 0.34.0), Status > Send Text, Image, Video, Voice, and Group > Create (server ≥ 0.40.0).
 - Supply 1-255 visible ASCII characters without spaces, with a distinct key per intended message and session.
 - Retrying the same route and body within 24 hours returns the first result without sending again. A changed request with the same key returns `422 IDEMPOTENCY_KEY_REUSED`; an in-progress or uncertain outcome returns `409`.
 - Keep the same key on a retry and inspect an uncertain outcome before deciding whether to send again. The node never generates a key. Trigger delivery deduplication is configured separately.
@@ -528,14 +528,14 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 
 Update Config offers `linkPreview` as Link Preview: Engine Default sends null, Generate a Preview sends true, and No Preview sends false. A server older than 0.30.3 refuses the field with `400`; in the Session Config JSON of Create, an older server stores the key and ignores it.
 
-**Session Start Relink (v0.39.0).** In multi-replica HA deployments (`MAIN_DATABASE_TYPE=postgres` with per-pod auth volumes), **Session > Start** refuses with `409 Conflict` (`code: SESSION_CREDENTIALS_ON_OTHER_NODE`) when the session's credentials live on an unavailable peer pod. Enable **Relink** on **Session > Start** to send `?relink=true`, clearing prior node affinity once initialization succeeds and starting fresh QR pairing on the answering pod. When **Relink** is off, `relink` is omitted so older servers see the unchanged request.
+**Session Start Relink (v0.39.0).** In multi-replica HA deployments (`MAIN_DATABASE_TYPE=postgres` with `NODE_URL` and per-pod auth volumes), **Session > Start** refuses with `409 Conflict` (`code: SESSION_CREDENTIALS_ON_OTHER_NODE`, or `code: SESSION_CREDENTIALS_SUPERSEDED` on server ≥ 0.40.0 when local credentials are from an earlier pairing) when the session's active credentials belong to another node. Enable **Relink** on **Session > Start** to send `?relink=true`, clearing prior node affinity once initialization succeeds and starting fresh QR pairing on the answering pod. When **Relink** is off, `relink` is omitted so older servers see the unchanged request.
 
 **Webhook redrive (v0.25.0).** Redrive Delivery Failures requires ADMIN and server-side `WEBHOOK_FAILURE_PAYLOAD_RETENTION_HOURS > 0`. It replays one bounded batch of eligible terminal failures with retained payloads.
 
 - Session ID, Webhook ID and Failure IDs narrow the selection. An explicit empty ID list replays nothing.
 - Limit accepts 1-500; omitting the option uses the server default of 100, while adding it starts at 50.
 - Each replay keeps the original event idempotency key, applies current subscription eligibility, and respects the calling key's session restrictions.
-- Read `delivered`, `failed`, `skipped` and `remaining` from the result; redrive uses direct attempts, so `enqueued` stays zero.
+- Read `delivered`, `failed`, `skipped` and `remaining` from the result; redrive uses direct attempts, so `enqueued` stays zero. On server ≥ 0.40.0, rows held behind a pending message delete or edit are counted in `skipped` and excluded from `remaining`.
 
 ### Engine support
 
@@ -680,7 +680,13 @@ The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessio
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.39.2**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `50fa8df1692ce26773baa6afe7888212e058545a`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.40.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `2ebdf495b0179c3a13bbaa62d85ded6bbe3091fb`.
+
+### OpenWA 0.40.0 behavior
+
+- **Idempotency Key on Status posts and Group Create (server ≥ 0.40.0):** **Status > Send Text**, **Send Image**, **Send Video**, **Send Voice**, and **Group > Create** now accept the optional **Idempotency Key** field (sent as the `Idempotency-Key` header). Retrying the same request within 24 hours returns the first result without posting or creating twice; pre-send refusals (unstarted or not-ready session, missing Baileys status recipients, page reloads, and WhatsApp 4xx group-create refusals) release the key so a corrected retry succeeds. Older servers ignore the header.
+- **HA credential freshness, paired-node verification, and stopped-session deletes (server ≥ 0.40.0):** **Session > Start** now returns `409 SESSION_CREDENTIALS_ON_OTHER_NODE` only on nodes with `NODE_URL` set (so a recreated single-node container can pair again) and adds `409 SESSION_CREDENTIALS_SUPERSEDED` when a peer node holds credentials from an earlier pairing. **Session > Delete** of a stopped session answers `503` while the paired node is unreachable or fails `SESSION_PROXY_SECRET` membership verification (when configured); to delete a session whose paired node is gone permanently, start it with **Relink** enabled on a live node and then delete it.
+- **Webhook redrive held rows (server ≥ 0.40.0):** **Webhook > Redrive Delivery Failures** pages past rows held behind a pending message delete or edit without a timestamp cursor, counting them in `skipped` and excluding them from `remaining`.
 
 ### OpenWA 0.39.2 behavior
 
@@ -748,7 +754,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 27 events of v0.39.2, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 27 events of v0.40.0, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -760,6 +766,8 @@ A few **optional fields** need a server newer than the badge. They are opt-in, s
 
 | Field | Where | Needs |
 | ----- | ----- | ----- |
+| **Idempotency Key** | Status > Send Text, Image, Video, Voice | server ≥ 0.40.0 |
+| **Idempotency Key** | Group > Create | server ≥ 0.40.0 |
 | **Relink** | Session > Start | server ≥ 0.39.0 |
 | **Idempotency Key** | Message > Send Album | server ≥ 0.34.0 |
 | **Denied Permissions / Clear Denied Permissions** | API Key > Create / Update (Clear: Update only) | server ≥ 0.33.0 |
@@ -780,7 +788,7 @@ A few **optional fields** need a server newer than the badge. They are opt-in, s
 | **Allowed Chats** | API Key > Create / Update | server ≥ 0.23.6 |
 | **`chatId` filter field** | Trigger Filters, Webhook > Create / Update, Automation Rule conditions | server ≥ 0.23.6 |
 
-- Query parameters behave differently on older servers: After Row ID, Inline Media, Name, Match and the six v0.25.0 Message List filters can be ignored, so a request may read a broader selection or use older pagination, and Relink (`?relink=true`) is only sent when toggled on (older servers ignore the query parameter if sent). Idempotency Key is an HTTP header older servers ignore, so retry protection requires v0.25.0 (v0.32.0 for Click Button; v0.34.0 for Send Album). The `kind` and `chatId` filter fields are validated when the webhook or rule is saved and are refused if unsupported.
+- Query parameters behave differently on older servers: After Row ID, Inline Media, Name, Match and the six v0.25.0 Message List filters can be ignored, so a request may read a broader selection or use older pagination, and Relink (`?relink=true`) is only sent when toggled on (older servers ignore the query parameter if sent). Idempotency Key is an HTTP header older servers ignore, so retry protection requires v0.25.0 (v0.32.0 for Click Button; v0.34.0 for Send Album; v0.40.0 for Status sends and Group > Create). The `kind` and `chatId` filter fields are validated when the webhook or rule is saved and are refused if unsupported.
 - Existing operations keep their earlier server floors when the newer optional fields are left unset. Engine-specific limitations are described on the relevant operation.
 
 ## Development
@@ -796,7 +804,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 ```
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
-- The contract check downloads twenty-five source files from the pinned release commit, including the `session-start` `relink` query and `SESSION_CREDENTIALS_ON_OTHER_NODE` conflict exception, `pushName` 100 code-point clamp, `sendProduct` SSRF error wrapper, `send-album` route/DTOs, album/HD/`adReferral` message fields, search NUL filter validation, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.39.2. Unit tests use the checked-in fixture and run without an upstream checkout.
+- The contract check downloads twenty-six source files from the pinned release commit, including `StatusController` and `GroupController.create` `@IdempotentSend()`, the `session-start` `relink` query and `SESSION_CREDENTIALS_ON_OTHER_NODE` / `SESSION_CREDENTIALS_SUPERSEDED` conflict exceptions, `pushName` 100 code-point clamp, `sendProduct` SSRF error wrapper, `send-album` route/DTOs, album/HD/`adReferral` message fields, search NUL filter validation, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.40.0. Unit tests use the checked-in fixture and run without an upstream checkout.
 - CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
 
 ## Contributing

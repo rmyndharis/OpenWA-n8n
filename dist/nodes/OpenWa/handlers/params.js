@@ -20,6 +20,7 @@ exports.assertListResolved = assertListResolved;
 exports.toEpochMs = toEpochMs;
 exports.optionalNonBlank = optionalNonBlank;
 exports.toStringList = toStringList;
+exports.readIdempotencyKeyHeader = readIdempotencyKeyHeader;
 const n8n_workflow_1 = require("n8n-workflow");
 /**
  * Reads a required WhatsApp JID (e.g. 628123456789@c.us, 1203630@g.us) and
@@ -530,4 +531,20 @@ function toStringList(raw, label) {
         .split(/[,\n]/)
         .map((v) => v.trim())
         .filter(Boolean);
+}
+const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{1,255}$/;
+/**
+ * Reads the optional Idempotency Key parameter and returns the `Idempotency-Key`
+ * header map when set. Refuses whitespace, control characters, non-ASCII text,
+ * non-strings, or keys longer than 255 characters before any request is sent.
+ */
+function readIdempotencyKeyHeader(ctx, itemIndex) {
+    const key = ctx.getNodeParameter('idempotencyKey', itemIndex, '');
+    if (key === '') {
+        return undefined;
+    }
+    if (typeof key !== 'string' || !IDEMPOTENCY_KEY_PATTERN.test(key)) {
+        throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), 'Idempotency Key must contain 1-255 visible ASCII characters without spaces', { itemIndex });
+    }
+    return { 'Idempotency-Key': key };
 }

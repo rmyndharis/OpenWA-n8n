@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.39.2.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.40.0.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 
@@ -16,25 +16,35 @@ test('Message List exposes the complete pinned server query contract', () => {
   assert.deepEqual(options.map((p) => p.name).sort(), snapshot.contract.messageListQueries);
 });
 
-test('only the fourteen idempotent sends offer an Idempotency Key', () => {
-  const field = properties.find((p) => p.name === 'idempotencyKey');
-  assert.deepEqual([...field.displayOptions.show.operation].sort(), [
-    'clickButton',
-    'forward',
-    'reply',
-    'sendAlbum',
-    'sendAudio',
-    'sendContact',
-    'sendDocument',
-    'sendImage',
-    'sendLocation',
-    'sendPoll',
-    'sendSticker',
-    'sendTemplate',
-    'sendText',
-    'sendVideo',
-  ]);
-  assert.equal(field.default, '');
+test('only the nineteen idempotent operations offer an Idempotency Key', () => {
+  const fields = properties.filter((p) => p.name === 'idempotencyKey');
+  const byResource = Object.fromEntries(
+    fields.map((field) => {
+      assert.equal(field.default, '');
+      assert.equal(field.displayOptions.show.resource.length, 1);
+      return [field.displayOptions.show.resource[0], [...field.displayOptions.show.operation].sort()];
+    }),
+  );
+  assert.deepEqual(byResource, {
+    message: [
+      'clickButton',
+      'forward',
+      'reply',
+      'sendAlbum',
+      'sendAudio',
+      'sendContact',
+      'sendDocument',
+      'sendImage',
+      'sendLocation',
+      'sendPoll',
+      'sendSticker',
+      'sendTemplate',
+      'sendText',
+      'sendVideo',
+    ],
+    group: ['create'],
+    status: ['sendImage', 'sendText', 'sendVideo', 'sendVoice'],
+  });
 });
 
 test('OpenWA 0.34.0 Send Album operation and input fields are exposed without unsupported quote or mention fields', () => {
@@ -143,6 +153,7 @@ test('OpenWA 0.39.0 Session Start exposes the Relink boolean toggle', () => {
     operation: ['start'],
   });
   assert.match(relink.description, /SESSION_CREDENTIALS_ON_OTHER_NODE/);
+  assert.match(relink.description, /SESSION_CREDENTIALS_SUPERSEDED/);
   assert.match(relink.description, /\?relink=true/);
 });
 
@@ -226,8 +237,15 @@ function upstreamSources() {
     'src/modules/group/group.controller.ts': `
       @Controller('sessions/:sessionId/groups')
       export class GroupController {
+        @Post() @RequireRole(ApiKeyRole.OPERATOR) @IdempotentSend()
+        create(@Body() dto: CreateGroupDto) {}
         @Put(':groupId/member-label') @RequireRole(ApiKeyRole.OPERATOR)
         setMemberLabel(@Body() dto: GroupMemberLabelDto) {}
+      }`,
+    'src/modules/status/status.controller.ts': `
+      @Controller('sessions/:sessionId/status')
+      export class StatusController {
+        ${contract.statusIdempotentSendPaths.map((p, i) => `@Post('${p}') @RequireRole(ApiKeyRole.OPERATOR) @IdempotentSend() sendStatus${i}() {}`).join('\n')}
       }`,
     'src/modules/group/dto/group.dto.ts': `
       export const GROUP_MEMBER_LABEL_MAX_LENGTH = 30;
@@ -363,6 +381,17 @@ function upstreamSources() {
             message: 'Session has stored credentials on another node',
           });
         }
+      }
+      export class SessionCredentialsSupersededException extends ConflictException {
+        constructor(sessionId: string, pairedNodeId?: string | null) {
+          super({
+            statusCode: HttpStatus.CONFLICT,
+            error: 'Conflict',
+            code: 'SESSION_CREDENTIALS_SUPERSEDED',
+            ...(pairedNodeId ? { pairedNodeId } : {}),
+            message: 'Session credentials on this node differ from the last READY set',
+          });
+        }
       }`,
     'src/modules/session/push-name.util.ts': `
       export const SESSION_PUSH_NAME_MAX_LENGTH = 100;`,
@@ -407,7 +436,7 @@ function checkContract(t, change) {
 test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /0\.39\.2/);
+  assert.match(result.stdout, /0\.40\.0/);
 });
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
@@ -506,6 +535,15 @@ for (const [label, file, before, after] of [
   ['session credentials missing base class', 'src/modules/session/session-engine-controls.ts', 'extends ConflictException', 'extends BadRequestException'],
   ['session credentials missing status code', 'src/modules/session/session-engine-controls.ts', 'HttpStatus.CONFLICT', 'HttpStatus.BAD_REQUEST'],
   ['session credentials missing error code', 'src/modules/session/session-engine-controls.ts', "code: 'SESSION_CREDENTIALS_ON_OTHER_NODE'", "code: 'SESSION_ELSEWHERE'"],
+  ['session credentials superseded base class', 'src/modules/session/session-engine-controls.ts', 'SessionCredentialsSupersededException extends ConflictException', 'SessionCredentialsSupersededException extends BadRequestException'],
+  ['session credentials superseded status code', 'src/modules/session/session-engine-controls.ts', "statusCode: HttpStatus.CONFLICT,\n            error: 'Conflict',\n            code: 'SESSION_CREDENTIALS_SUPERSEDED'", "statusCode: HttpStatus.BAD_REQUEST,\n            error: 'Conflict',\n            code: 'SESSION_CREDENTIALS_SUPERSEDED'"],
+  ['session credentials superseded error code', 'src/modules/session/session-engine-controls.ts', "code: 'SESSION_CREDENTIALS_SUPERSEDED'", "code: 'SESSION_SUPERSEDED_OTHER'"],
+  ['status route prefix', 'src/modules/status/status.controller.ts', "@Controller('sessions/:sessionId/status')", "@Controller('other')"],
+  ['status idempotent send', 'src/modules/status/status.controller.ts', "@Post('send-text') @RequireRole(ApiKeyRole.OPERATOR) @IdempotentSend()", "@Post('send-text') @RequireRole(ApiKeyRole.OPERATOR)"],
+  ['group create method', 'src/modules/group/group.controller.ts', '@Post() @RequireRole(ApiKeyRole.OPERATOR) @IdempotentSend()', '@Put() @RequireRole(ApiKeyRole.OPERATOR) @IdempotentSend()'],
+  ['group create idempotent send', 'src/modules/group/group.controller.ts', '@Post() @RequireRole(ApiKeyRole.OPERATOR) @IdempotentSend()', '@Post() @RequireRole(ApiKeyRole.OPERATOR)'],
+  ['group create role', 'src/modules/group/group.controller.ts', '@Post() @RequireRole(ApiKeyRole.OPERATOR) @IdempotentSend()', '@Post() @RequireRole(ApiKeyRole.ADMIN) @IdempotentSend()'],
+  ['group create body validation', 'src/modules/group/group.controller.ts', '@Body() dto: CreateGroupDto', '@Body() dto: unknown'],
   ['session pushName max length', 'src/modules/session/push-name.util.ts', 'SESSION_PUSH_NAME_MAX_LENGTH = 100', 'SESSION_PUSH_NAME_MAX_LENGTH = 64'],
   ['catalog sendProduct SSRF wrapper', 'src/modules/catalog/catalog.service.ts', 'throw clientFacingSsrfError(error);', 'throw error;'],
   ['sessions overview memoryUsage field', 'src/modules/session/dto/session-actions-response.dto.ts', 'memoryUsage?: SessionMemoryUsageDto;', ''],

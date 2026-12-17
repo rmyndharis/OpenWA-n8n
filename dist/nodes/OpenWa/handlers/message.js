@@ -714,12 +714,9 @@ async function buildMessageRequest(operation, itemIndex) {
     }
     const spec = { endpoint, method: 'POST', body };
     if (IDEMPOTENT_SENDS.has(operation)) {
-        const key = this.getNodeParameter('idempotencyKey', itemIndex, '');
-        if (key !== '') {
-            if (typeof key !== 'string' || !/^[\x21-\x7E]{1,255}$/.test(key)) {
-                throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Idempotency Key must contain 1-255 visible ASCII characters without spaces', { itemIndex });
-            }
-            spec.headers = { 'Idempotency-Key': key };
+        const headers = (0, params_1.readIdempotencyKeyHeader)(this, itemIndex);
+        if (headers) {
+            spec.headers = headers;
         }
     }
     return spec;
