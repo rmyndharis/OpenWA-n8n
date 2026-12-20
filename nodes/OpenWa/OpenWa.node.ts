@@ -771,7 +771,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button; 0.34.0 or later for Send Album), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session: use an expression with a distinct key for each intended message, and reuse it only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header.',
+          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button; 0.34.0 or later for Send Album), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on older servers): use an expression with a distinct key for each intended message, and reuse it with the same API key only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header.',
       },
       {
         displayName: 'Message',
@@ -1598,7 +1598,8 @@ export class OpenWa implements INodeType {
         type: 'string',
         default: '',
         displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
-        description: 'Name of the template to render. Used only when Template ID is empty.',
+        description:
+          'Name of the template to render. Used only when Template ID is empty. On OpenWA 0.41.0 or later, capability-restricted keys need both messages:send and templates:read to send a template.',
       },
       {
         displayName: 'Variables (JSON)',
@@ -2143,7 +2144,7 @@ export class OpenWa implements INodeType {
           show: { resource: ['group'], operation: ['create'] },
         },
         description:
-          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same group creation with the same key within 24 hours returns the first result without creating the group again. Keys are unique per session: use a distinct key for each intended group, and reuse it only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain creation returns 409. Older servers ignore the header.',
+          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same group creation with the same key within 24 hours returns the first result without creating the group again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended group, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain creation returns 409. Older servers ignore the header.',
       },
       {
         displayName: 'Invite Code',
@@ -2402,7 +2403,7 @@ export class OpenWa implements INodeType {
         default: {},
         displayOptions: { show: { resource: ['webhook'], operation: ['redriveDeliveryFailures'] } },
         description:
-          'Replay one bounded batch using an ADMIN key on OpenWA 0.25.0 or later. Requires WEBHOOK_FAILURE_PAYLOAD_RETENTION_HOURS to be enabled on the server. Only replayable terminal failures with retained payloads are eligible; session restrictions still apply. Each replay keeps its original idempotency key. With no options, the server selects up to 100 eligible rows.',
+          'Replay one bounded batch using an ADMIN key on OpenWA 0.25.0 or later. Requires WEBHOOK_FAILURE_PAYLOAD_RETENTION_HOURS to be enabled on the server. Only replayable terminal failures with retained payloads are eligible; session restrictions still apply (on OpenWA 0.41.0 or later, an out-of-scope Session ID returns 403 and a saturated redrive queue returns 503). Each replay keeps its original idempotency key. With no options, the server selects up to 100 eligible rows.',
         options: [
           {
             displayName: 'Failure IDs',
@@ -2425,7 +2426,8 @@ export class OpenWa implements INodeType {
             name: 'sessionId',
             type: 'string',
             default: '',
-            description: 'Only replay failures for this session (at most 128 characters)',
+            description:
+              'Only replay failures for this session (1-128 characters; returns 403 on OpenWA 0.41.0 or later if outside the key allowedSessions)',
           },
           {
             displayName: 'Webhook ID',
@@ -3348,7 +3350,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same status post with the same key within 24 hours returns the first result without posting again. Keys are unique per session: use a distinct key for each intended status post, and reuse it only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain post returns 409. Older servers ignore the header.',
+          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same status post with the same key within 24 hours returns the first result without posting again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended status post, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain post returns 409. Older servers ignore the header.',
       },
       {
         displayName: 'Image Source',
@@ -3970,7 +3972,7 @@ export class OpenWa implements INodeType {
       },
       {
         displayName:
-          'These rules run on the gateway, not in n8n: a matching message is answered even when this workflow is not running. That makes them the right tool for an out-of-hours acknowledgement, and the wrong one for anything needing workflow logic. Conditions use the same field set as webhook filters and therefore only see message events.',
+          'These rules run on the gateway, not in n8n: a matching message is answered even when this workflow is not running. That makes them the right tool for an out-of-hours acknowledgement, and the wrong one for anything needing workflow logic. Conditions use the same field set as webhook filters and therefore only see message events. On OpenWA 0.41.0 or later, rules skip chats held in human or closed handover by an integration plugin without consuming cooldown.',
         name: 'automationRuleNotice',
         type: 'notice',
         default: '',

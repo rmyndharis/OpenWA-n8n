@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.40.0.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.41.2.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 
@@ -199,7 +199,7 @@ function upstreamSources() {
       export const WEBHOOK_RESERVED_EVENTS = [] as const;
       export const WEBHOOK_EVENTS = ${JSON.stringify(contract.webhookEvents)} as const;
       export class RedriveWebhookDeliveriesDto {
-        @IsOptional() @IsString() @MaxLength(128) sessionId?: string;
+        @IsOptional() @IsString() @MinLength(1) @MaxLength(128) sessionId?: string;
         @IsOptional() @IsString() @MaxLength(128) webhookId?: string;
         @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({each: true}) @MaxLength(128, {each: true}) ids?: string[];
         @IsOptional() @IsInt() @Min(1) @Max(500) limit?: number;
@@ -217,22 +217,51 @@ function upstreamSources() {
         @ChatScoped('fenced') @Get(':chatId/:messageId/receipts')
         getReceipts(@Param('sessionId') sessionId: string, @Param('chatId') chatId: string, @Param('messageId') messageId: string) {}
         ${contract.idempotentSendPaths.map((p, i) => {
-          const method = p === 'send-text' ? 'sendText' : p === 'send-album' ? 'sendAlbum' : `send${i}`;
+          const method =
+            p === 'send-text'
+              ? 'sendText'
+              : p === 'send-album'
+                ? 'sendAlbum'
+                : p === 'send-template'
+                  ? 'sendTemplate'
+                  : `send${i}`;
           const parameter =
             p === 'send-text'
               ? '@Body() dto: SendTextMessageDto'
               : p === 'send-album'
                 ? '@Body() dto: SendAlbumMessageDto'
-                : '';
+                : p === 'send-template'
+                  ? '@Body() dto: SendTemplateMessageDto'
+                  : '';
           const extra =
-            p === 'send-album' ? "@ChatScoped('fenced') @RequireRole(ApiKeyRole.OPERATOR) " : '';
+            p === 'send-album'
+              ? "@ChatScoped('fenced') @RequireRole(ApiKeyRole.OPERATOR) "
+              : p === 'send-template'
+                ? "@ChatScoped('fenced') @Capability(ApiKeyCapability.MESSAGES_SEND, ApiKeyCapability.TEMPLATES_READ) @RequireRole(ApiKeyRole.OPERATOR) "
+                : '';
           return `${extra}@Post('${p}') @IdempotentSend() ${method}(${parameter}) {}`;
         }).join('\n')}
+      }`,
+    'src/modules/message/entities/send-idempotency-key.entity.ts': `
+      @Entity('send_idempotency_keys')
+      @Index('UQ_send_idempotency_keys_session_apikey_key', ['sessionId', 'apiKeyId', 'idempotencyKey'], { unique: true })
+      export class SendIdempotencyKey {
+        @Column() sessionId!: string;
+        @Column({ default: '' }) apiKeyId!: string;
+        @Column() idempotencyKey!: string;
       }`,
     'src/modules/webhook/webhooks-list.controller.ts': `
       @Controller('webhooks')
       export class WebhooksListController {
-        @Post('delivery-failures/redrive') @RequireRole(ApiKeyRole.ADMIN) redriveDeliveryFailures(@Body() dto: RedriveWebhookDeliveriesDto) {}
+        @Capability(ApiKeyCapability.WEBHOOKS_WRITE)
+        @Post('delivery-failures/redrive')
+        @RequireRole(ApiKeyRole.ADMIN)
+        @ApiResponse({ status: 200, description: 'ok' })
+        @ApiResponse({ status: 403, description: 'forbidden' })
+        @ApiResponse({ status: 503, description: 'saturated' })
+        redriveDeliveryFailures(@Body() dto: RedriveWebhookDeliveriesDto) {
+          if (dto.sessionId) throw new ForbiddenException('out of scope');
+        }
       }`,
     'src/modules/group/group.controller.ts': `
       @Controller('sessions/:sessionId/groups')
@@ -436,7 +465,7 @@ function checkContract(t, change) {
 test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /0\.40\.0/);
+  assert.match(result.stdout, /0\.41\.2/);
 });
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
@@ -483,6 +512,24 @@ test('the pre-existing contract is preserved from OpenWA 0.33.0', () => {
             chatId: { IsOptional: [], IsString: [], NoNulCharacter: [] },
             from: { IsOptional: [], IsString: [], NoNulCharacter: [] },
             type: { IsOptional: [], IsString: [], NoNulCharacter: [] },
+          },
+        },
+        name,
+      );
+      continue;
+    }
+    // OpenWA 0.41.0 adds @MinLength(1) to sessionId, 403 out-of-scope ForbiddenException, and 503 saturated response.
+    if (name === 'redrive') {
+      assert.deepEqual(
+        snapshot.contract.redrive,
+        {
+          ...value,
+          capabilities: ['ApiKeyCapability.WEBHOOKS_WRITE'],
+          responseStatuses: [200, 403, 503],
+          outOfScopeError: 'ForbiddenException',
+          fields: {
+            ...value.fields,
+            sessionId: { ...value.fields.sessionId, MinLength: [1] },
           },
         },
         name,
@@ -653,12 +700,15 @@ for (const [label, file, before, after] of [
     '@Body() dto: RedriveWebhookDeliveriesDto',
     '@Body() dto: unknown',
   ],
-  [
-    'redrive body extraction',
-    'src/modules/webhook/webhooks-list.controller.ts',
-    '@Body() dto: RedriveWebhookDeliveriesDto',
-    "@Body('ids') dto: RedriveWebhookDeliveriesDto",
-  ],
+  ['send template capabilities', 'src/modules/message/message.controller.ts', '@Capability(ApiKeyCapability.MESSAGES_SEND, ApiKeyCapability.TEMPLATES_READ)', '@Capability(ApiKeyCapability.MESSAGES_SEND)'],
+  ['send idempotency key unique tuple', 'src/modules/message/entities/send-idempotency-key.entity.ts', "['sessionId', 'apiKeyId', 'idempotencyKey']", "['sessionId', 'idempotencyKey']"],
+  ['send idempotency key apiKeyId column', 'src/modules/message/entities/send-idempotency-key.entity.ts', "@Column({ default: '' }) apiKeyId!: string;", ''],
+  ['redrive sessionId min length', 'src/modules/webhook/dto/webhook.dto.ts', '@MinLength(1) @MaxLength(128) sessionId?: string;', '@MaxLength(128) sessionId?: string;'],
+  ['redrive capability', 'src/modules/webhook/webhooks-list.controller.ts', '@Capability(ApiKeyCapability.WEBHOOKS_WRITE)', '@Capability(ApiKeyCapability.WEBHOOKS_READ)'],
+  ['redrive 403 response', 'src/modules/webhook/webhooks-list.controller.ts', "@ApiResponse({ status: 403, description: 'forbidden' })", ''],
+  ['redrive 503 response', 'src/modules/webhook/webhooks-list.controller.ts', "@ApiResponse({ status: 503, description: 'saturated' })", ''],
+  ['redrive out-of-scope ForbiddenException', 'src/modules/webhook/webhooks-list.controller.ts', "throw new ForbiddenException('out of scope');", 'return;'],
+  ['redrive body extraction', 'src/modules/webhook/webhooks-list.controller.ts', '@Body() dto: RedriveWebhookDeliveriesDto', "@Body('ids') dto: RedriveWebhookDeliveriesDto"],
 ]) {
   test(`the contract checker rejects a changed ${label}`, (t) => {
     const result = checkContract(t, (files) => {

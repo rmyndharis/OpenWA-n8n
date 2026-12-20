@@ -397,7 +397,7 @@ test('redrive defaults leave the batch bound to the server and an explicit empty
 // The refusal must be about the field that was wrong, not merely a refusal.
 const REDRIVE_FIELD_NAME = { limit: /limit/i, sessionId: /session/i, webhookId: /webhook/i, ids: /\bids?\b/i };
 
-for (const fields of [{ limit: 0 }, { limit: 501 }, { limit: 1.5 }, { limit: null }, { limit: true }, { sessionId: '' }, { sessionId: undefined }, { webhookId: 'x'.repeat(129) }, { ids: ['x'.repeat(129)] }, { ids: Array.from({ length: 501 }, (_, i) => `failure-${i}`) }]) {
+for (const fields of [{ limit: 0 }, { limit: 501 }, { limit: 1.5 }, { limit: null }, { limit: true }, { sessionId: '' }, { sessionId: '   ' }, { sessionId: undefined }, { webhookId: 'x'.repeat(129) }, { ids: ['x'.repeat(129)] }, { ids: Array.from({ length: 501 }, (_, i) => `failure-${i}`) }]) {
   test(`invalid redrive selection ${JSON.stringify(fields).slice(0, 80)} makes no request`, async () => {
     const ctx = makeCtx({ params: { resource: 'webhook', operation: 'redriveDeliveryFailures', redriveOptions: fields } });
     await assert.rejects(new OpenWa().execute.call(ctx), REDRIVE_FIELD_NAME[Object.keys(fields)[0]]);

@@ -204,6 +204,73 @@ for (const [label, itemParams, serverError] of [
       },
     },
   ],
+  [
+    'webhook/redriveDeliveryFailures 403 out-of-scope sessionId',
+    {
+      resource: 'webhook',
+      operation: 'redriveDeliveryFailures',
+      redriveOptions: { sessionId: 'other-session' },
+    },
+    {
+      status: 403,
+      data: {
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'API key is not permitted to redrive deliveries for session "other-session"',
+      },
+    },
+  ],
+  [
+    'webhook/redriveDeliveryFailures 503 redrive queue saturated',
+    {
+      resource: 'webhook',
+      operation: 'redriveDeliveryFailures',
+    },
+    {
+      status: 503,
+      data: {
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message: 'Webhook redrive queue is saturated; try again later',
+      },
+    },
+  ],
+  [
+    'message/sendTemplate 403 templates:read capability blocked',
+    {
+      resource: 'message',
+      operation: 'sendTemplate',
+      sessionId: 'abc-123',
+      chatId: '1@c.us',
+      sendTemplateName: 'welcome',
+    },
+    {
+      status: 403,
+      data: {
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'API key is blocked from this capability (templates:read)',
+      },
+    },
+  ],
+  [
+    'message/sendText 503 live-owner peer verification failed',
+    {
+      resource: 'message',
+      operation: 'sendText',
+      sessionId: 'abc-123',
+      chatId: '1@c.us',
+      message: 'hello',
+    },
+    {
+      status: 503,
+      data: {
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message: "Session abc-123 is hosted on node 'pod-1', which could not be verified; nothing was done, retry",
+      },
+    },
+  ],
 ]) {
   test(`${label} throws NodeApiError and surfaces explanation under continueOnFail`, async () => {
     const expectedMessage = serverError.data.message;
