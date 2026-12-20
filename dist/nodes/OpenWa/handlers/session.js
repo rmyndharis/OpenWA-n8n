@@ -200,13 +200,18 @@ async function buildSessionRequest(operation, itemIndex) {
                 // Number(null) as the real value 0 rather than as missing input.
                 const text = (0, params_1.asText)(fields.maxReconnectAttempts, 'Max Reconnect Attempts');
                 const cap = text === '' ? Number.NaN : Number(text);
-                if (!Number.isFinite(cap) || cap < -1 || cap > 20) {
-                    throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Max Reconnect Attempts must be a number between -1 and 20', { itemIndex });
+                if (!Number.isInteger(cap) || cap < -1 || cap > 20) {
+                    throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Max Reconnect Attempts must be an integer between -1 and 20', { itemIndex });
                 }
                 body.maxReconnectAttempts = cap === -1 ? null : cap;
             }
             if (fields.reconnectBaseDelay !== undefined) {
-                body.reconnectBaseDelay = fields.reconnectBaseDelay;
+                const text = (0, params_1.asText)(fields.reconnectBaseDelay, 'Reconnect Base Delay');
+                const delay = text === '' ? Number.NaN : Number(text);
+                if (!Number.isInteger(delay) || delay < 1000 || delay > 300000) {
+                    throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Reconnect Base Delay must be an integer between 1000 and 300000 milliseconds', { itemIndex });
+                }
+                body.reconnectBaseDelay = delay;
             }
             if (Object.keys(body).length === 0) {
                 throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'At least one field must be provided to update', { itemIndex });

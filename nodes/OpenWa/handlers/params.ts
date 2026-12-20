@@ -343,7 +343,10 @@ export function toQueryParams(options: IDataObject | undefined): IDataObject {
         `${key} has no value. Remove the option to leave the selection unrestricted.`,
       );
     }
-    if (value !== undefined && value !== null && value !== '') {
+    if (!blank) {
+      if (typeof value === 'number') {
+        assertFiniteNumber(value, key);
+      }
       qs[key] = value;
     }
   }

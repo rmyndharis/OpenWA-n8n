@@ -46,7 +46,7 @@ const hooks = () => new OpenWaTrigger().webhookMethods.default;
 const hashFor = (sessionId) =>
   webhookConfigHash({ url: WEBHOOK_URL, events: EVENTS, secret: '', sessionId });
 
-const SESSION_PATHS = ['..', '../x', 'a/b', 'a\\b'];
+const SESSION_PATHS = ['.', '..', '../x', 'a/b', 'a\\b'];
 
 for (const [hook, setup] of [
   ['create', { webhookId: undefined }],
@@ -88,9 +88,11 @@ test('checkExists encodes the session ID it probes', async () => {
   const { ctx, calls } = makeCtx({
     sessionId: 'a b?c',
     storedSessionId: 'a%20b%3Fc',
-    configHash: hashFor('a b?c'),
+    configHash: hashFor('a%20b%3Fc'),
   });
-  await hooks().checkExists.call(ctx);
+  assert.equal(await hooks().checkExists.call(ctx), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'GET');
   assert.equal(calls[0].url, `${BASE}/api/sessions/a%20b%3Fc/webhooks/w1`);
 });
 

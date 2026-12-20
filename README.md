@@ -75,7 +75,7 @@ A `403` can also mean an IP, session or chat restriction, or a capability blocke
 
 **Blocked capabilities (server ≥ 0.33.0).** API Key > Create and Update expose **Denied Permissions**, all 47 capabilities the server supports. Blocks are independent of the role and scopes. Leave the field out to preserve an existing blocklist on Update. To remove all blocks, remove the Denied Permissions field and enable **Clear Denied Permissions**. Empty selections, missing values and expressions that resolve to an empty list are refused rather than silently broadening access. A restricted admin inherits its blocks when creating keys and cannot remove those blocks from keys it updates or change its own blocklist. From server 0.35.0 it is held to its own IP list and expiry as well: a key it creates takes them when the request sets none, and it gets `403` when it widens them on its own key, creates or updates a key outside them, or revokes or deletes a key that does not carry all of its limits.
 
-A key blocked from `sessions:read` can still pass the credential test and send messages if its role, scopes and other blocks allow it. Its Session dropdown returns `403`, so supply a session UUID through an expression. Trigger registration requires `webhooks:read`, `webhooks:write` and `messages:read`, plus the capabilities for its selected events (for example `sessions:pair` for `session.qr`); a wildcard subscription requires every event capability. The server refuses registration if the key blocks one of these capabilities.
+A key blocked from `sessions:read` can still pass the credential test and send messages if its role, scopes and other blocks allow it. Its Session dropdown returns `403`, so supply a session UUID through an expression. On server ≥ 0.41.0, **Message > Send Template** requires `templates:read` in addition to `messages:send`. Trigger registration requires `webhooks:read`, `webhooks:write` and `messages:read`, plus the capabilities for its selected events (for example `sessions:pair` for `session.qr`); a wildcard subscription requires every event capability. The server refuses registration if the key blocks one of these capabilities.
 
 **Per-key scoping.** The server enforces each key's `allowedIps` and `allowedSessions`.
 
@@ -493,7 +493,7 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 **Idempotent sends (v0.25.0).**
 
 - Idempotency Key is optional on Send Text, Image, Video, Audio, Document, Sticker, Location, Contact, Poll, Template, Reply, Forward (server ≥ 0.25.0), Click Button (server ≥ 0.32.0), Send Album (server ≥ 0.34.0), Status > Send Text, Image, Video, Voice, and Group > Create (server ≥ 0.40.0).
-- Supply 1-255 visible ASCII characters without spaces, with a distinct key per intended message and session.
+- Supply 1-255 visible ASCII characters without spaces, with a distinct key per intended message, session, and API key (on server ≥ 0.41.0, keys are scoped per `(session, API key)` so distinct API keys on the same session no longer collide, and retries must reuse the same API key credential; older servers scope per session).
 - Retrying the same route and body within 24 hours returns the first result without sending again. A changed request with the same key returns `422 IDEMPOTENCY_KEY_REUSED`; an in-progress or uncertain outcome returns `409`.
 - Keep the same key on a retry and inspect an uncertain outcome before deciding whether to send again. The node never generates a key. Trigger delivery deduplication is configured separately.
 
@@ -532,9 +532,9 @@ Update Config offers `linkPreview` as Link Preview: Engine Default sends null, G
 
 **Webhook redrive (v0.25.0).** Redrive Delivery Failures requires ADMIN and server-side `WEBHOOK_FAILURE_PAYLOAD_RETENTION_HOURS > 0`. It replays one bounded batch of eligible terminal failures with retained payloads.
 
-- Session ID, Webhook ID and Failure IDs narrow the selection. An explicit empty ID list replays nothing.
+- Session ID (1-128 characters), Webhook ID and Failure IDs narrow the selection. An explicit empty ID list replays nothing.
 - Limit accepts 1-500; omitting the option uses the server default of 100, while adding it starts at 50.
-- Each replay keeps the original event idempotency key, applies current subscription eligibility, and respects the calling key's session restrictions.
+- Each replay keeps the original event idempotency key, applies current subscription eligibility, and respects the calling key's session restrictions. On server ≥ 0.41.0, passing a `sessionId` outside the calling key's `allowedSessions` returns `403 Forbidden` (instead of `200 OK` with zero counts), disjoint sessions run concurrently behind per-session serialization and an unscoped barrier, and a saturated redrive queue returns `503 Service Unavailable`.
 - Read `delivered`, `failed`, `skipped` and `remaining` from the result; redrive uses direct attempts, so `enqueued` stays zero. On server ≥ 0.40.0, rows held behind a pending message delete or edit are counted in `skipped` and excluded from `remaining`.
 
 ### Engine support
@@ -649,7 +649,7 @@ Payload notes:
 
 - Each delivery is an envelope (`event`, `timestamp`, `sessionId`, `idempotencyKey`, `deliveryId`, …); the actual event payload is under `data`. Read message fields from `data` (for example `data.body`, `data.chatId`).
 - Read the message identifier from `data.id` (incoming payloads use `id`, not `messageId`).
-- De-duplicate on `idempotencyKey`, not `deliveryId`. `idempotencyKey` identifies the *event* and is reused across both retries and crash replays; `deliveryId` identifies a single *attempt* and is re-minted on every replay, so keying on it misses exactly the duplicate you are trying to catch.
+- De-duplicate on `(event, idempotencyKey)`, not `deliveryId`. `idempotencyKey` identifies the message/event and is reused across both retries and crash replays (Note-to-Self messages emit both `message.sent` and `message.received` under the same `idempotencyKey`, so pairing it with `event` preserves both); `deliveryId` identifies a single *attempt* and is re-minted on every replay, so keying on it misses exactly the duplicate you are trying to catch.
 - Message `type` is engine-neutral: voice notes are `voice`, shared contacts are `contact`, and plain chats are `text`.
 - Forwarded messages carry `data.isForwarded: true` (omitted when not forwarded) and `data.forwardingScore` (when positive) on `message.received` and `message.sent` deliveries, and `isForwarded` / `forwardingScore` on **Message > Get History** items (server ≥ 0.29.1; stripped on `revoked` placeholders and not stored in **Message > List** rows).
 - On Baileys (server ≥ 0.34.0), a photo or video belonging to a WhatsApp album carries `data.album` (`{ id, index? }`, with `index` set only on albums sent through this gateway) on `message.received` and `message.sent`, and `metadata.album` on **Message > List** rows (`message.ack` can also reference the album header `id`).
@@ -662,11 +662,11 @@ Payload notes:
 
 ### Duplicate deliveries
 
-OpenWA guarantees at-least-once delivery: it retries a failed POST, and it replays any delivery stranded by a gateway crash. Both carry the same `idempotencyKey`, so the same event can reach n8n twice and would otherwise run the workflow twice. Enable **Deduplicate Deliveries** on the Trigger to drop repeats; the node remembers the 500 most recent idempotency keys (kept in workflow static data), falling back to `deliveryId` on a gateway too old to send one.
+OpenWA guarantees at-least-once delivery: it retries a failed POST, and it replays any delivery stranded by a gateway crash. Both carry the same `idempotencyKey`, so the same event can reach n8n twice and would otherwise run the workflow twice. Enable **Deduplicate Deliveries** on the Trigger to drop repeats; the node remembers the 500 most recent `(event, idempotencyKey)` fingerprints (kept in workflow static data, preserving both `message.sent` and `message.received` on Note-to-Self messages), falling back to `deliveryId` on a gateway too old to send one.
 
 It is best-effort: n8n saves the record of seen events once per delivery, so deliveries that overlap can each miss the other, and a replay of one of them can then still run. The same happens when the workflow writes its own static data and an earlier run finishes after a later delivery arrived. Enable it when downstream actions are not idempotent.
 
-> **n8n 2.19.2 to 2.45:** from n8n 2.19.2 (checked up to 2.45.3) the record of seen events is not saved, because n8n resets its change flag before it persists the Trigger's static data, so the option has no effect there. n8n 1.123.87 and 2.19.0 save it as described. n8n fixed this in 2.46 ([n8n-io/n8n#42081](https://github.com/n8n-io/n8n/pull/42081)); the fix is in the source of 2.46.4 and later. On the affected versions, de-duplicate downstream on `idempotencyKey`.
+> **n8n 2.19.2 to 2.45:** from n8n 2.19.2 (checked up to 2.45.3) the record of seen events is not saved, because n8n resets its change flag before it persists the Trigger's static data, so the option has no effect there. n8n 1.123.87 and 2.19.0 save it as described. n8n fixed this in 2.46 ([n8n-io/n8n#42081](https://github.com/n8n-io/n8n/pull/42081)); the fix is in the source of 2.46.4 and later. On the affected versions, de-duplicate downstream on `(event, idempotencyKey)`.
 
 ### Registration and server changes
 
@@ -680,7 +680,15 @@ The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessio
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.40.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `2ebdf495b0179c3a13bbaa62d85ded6bbe3091fb`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.41.2**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `6c01a06f406fd4c8304b24bf8d2e676334908db6`.
+
+### OpenWA 0.41.2 behavior
+
+- **Per-API-key Idempotency Key scoping (server ≥ 0.41.0):** `Idempotency-Key` records are now unique per `(session, API key, key)` across all 19 idempotent send routes (`Message`, `Status`, and `Group > Create`). Distinct API keys acting on the same session no longer collide, and retries must use the same API key credential to replay the first response.
+- **Send Template requires `templates:read` (server ≥ 0.41.0):** **Message > Send Template** now checks both `messages:send` and `templates:read`, returning `403` when either capability is listed in `deniedPermissions`.
+- **Webhook redrive `403`, `503`, and non-empty `sessionId` (server ≥ 0.41.0):** **Webhook > Redrive Delivery Failures** requires a non-empty `sessionId` (`1-128` chars, already enforced by this node), returns `403 Forbidden` when the requested `sessionId` is outside the calling key's `allowedSessions` (instead of `200 OK` with zero counts), runs disjoint sessions concurrently behind per-session serialization and an unscoped barrier, and answers `503 Service Unavailable` when the redrive queue is saturated.
+- **HA live-owner peer verification (server ≥ 0.41.0, hardened in 0.41.1 and 0.41.2):** When `SESSION_PROXY_SECRET` is configured, live-owner cross-node forwarding verifies peer cluster membership before relaying caller credentials across all forwarded session routes, failing closed with `503` without local fallback if verification fails (including during rolling upgrades from `0.40.0` on a path-prefixed `NODE_URL` with a trailing slash). Server boot validation also rejects `NODE_URL` values containing `?` or `#`.
+- **Automation rules, search, and status media budget (server ≥ 0.41.0):** Gateway automation rules suppress auto-replies (without consuming cooldown) on chats whose integration-plugin handover state is `human` or `closed`; **System > Search** intersects `?sessionId=` with `allowedSessions` (returning empty results when out of scope); and on `whatsapp-web.js`, **Status > List** and **Status > Get by Contact** cap aggregate decoded media per call at `STATUS_COLLECT_MEDIA_BUDGET_BYTES` (default 50 MiB), falling back to metadata-only markers once exceeded.
 
 ### OpenWA 0.40.0 behavior
 
@@ -696,9 +704,9 @@ The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or l
 
 ### OpenWA 0.38.0 behavior
 
-- On Baileys, **Message > Send Image**, **Message > Send Product**, **Message > Send Album**, **Message > Send Bulk** (image items), **Status > Send Image**, **Profile > Update Picture**, and **Group > Set Picture** reject SVGs and images over 50M pixels with `400` before writing to the socket (freeing any `Idempotency Key` on sends). Sticker and custom link-preview thumbnail conversions also reject images over 50M pixels with `400`, and answer `503` (nothing sent) when the image conversion queue is full.
+- On Baileys, **Message > Send Image**, **Message > Send Product**, **Message > Send Album**, **Message > Send Bulk** (image items), **Status > Send Image**, **Profile > Set Picture**, and **Group > Set Picture** reject SVGs and images over 50M pixels with `400` before writing to the socket (freeing any `Idempotency Key` on sends). Sticker and custom link-preview thumbnail conversions also reject images over 50M pixels with `400`, and answer `503` (nothing sent) when the image conversion queue is full.
 - On Baileys, a message sent from a Meta Click-to-WhatsApp ad or promoted Facebook post carries `data.adReferral` on `message.received` and `message.sent`, and `metadata.adReferral` on **Message > List** rows (sender-supplied and unverified; stripped on `revoked` placeholders).
-- Query filter parameters on **Message > List**, **Contact > List**, **Session > List All**, **Webhook > List Delivery Failures**, **Audit > List**, and **System > Search** reject non-scalar values and NUL bytes with `400`.
+- Query filter parameters on **Message > List**, **Contact > List**, **Session > List All**, **Webhook > Get Delivery Failures**, **System > Get Audit Log**, and **System > Search** reject non-scalar values and NUL bytes with `400`.
 
 ### OpenWA 0.37.0 behavior
 
@@ -754,7 +762,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 27 events of v0.40.0, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 27 events of v0.41.2, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -804,7 +812,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 ```
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
-- The contract check downloads twenty-six source files from the pinned release commit, including `StatusController` and `GroupController.create` `@IdempotentSend()`, the `session-start` `relink` query and `SESSION_CREDENTIALS_ON_OTHER_NODE` / `SESSION_CREDENTIALS_SUPERSEDED` conflict exceptions, `pushName` 100 code-point clamp, `sendProduct` SSRF error wrapper, `send-album` route/DTOs, album/HD/`adReferral` message fields, search NUL filter validation, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.40.0. Unit tests use the checked-in fixture and run without an upstream checkout.
+- The contract check downloads twenty-seven source files from the pinned release commit, including `SendIdempotencyKey` per-`(sessionId, apiKeyId, idempotencyKey)` unique scoping, `MessageController.sendTemplate` `MESSAGES_SEND` + `TEMPLATES_READ` capabilities, `WebhooksListController.redriveDeliveryFailures` `@MinLength(1)` `sessionId` plus `403`/`503` responses and `ForbiddenException` scope guard, `StatusController` and `GroupController.create` `@IdempotentSend()`, the `session-start` `relink` query and `SESSION_CREDENTIALS_ON_OTHER_NODE` / `SESSION_CREDENTIALS_SUPERSEDED` conflict exceptions, `pushName` 100 code-point clamp, `sendProduct` SSRF error wrapper, `send-album` route/DTOs, album/HD/`adReferral` message fields, search NUL filter validation, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.41.2. Unit tests use the checked-in fixture and run without an upstream checkout.
 - CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
 
 ## Contributing

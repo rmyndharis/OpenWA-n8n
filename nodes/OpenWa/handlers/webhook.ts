@@ -3,7 +3,7 @@ import { NodeOperationError } from 'n8n-workflow';
 import { parseJsonParam } from '../../shared/jsonParam';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import { MAX_WEBHOOK_EVENTS, normalizeWebhookEvents } from '../../shared/webhookEvents';
-import { webhookSecretProblem } from '../../shared/webhookSecret';
+import { normalizeWebhookSecret, webhookSecretProblem } from '../../shared/webhookSecret';
 import {
   asText,
   assertFieldsResolved,
@@ -40,7 +40,7 @@ function readEvents(node: INode, raw: unknown, itemIndex: number): string[] {
   return events;
 }
 
-function assertSecretLength(node: INode, secret: string, itemIndex: number): void {
+function assertSecretLength(node: INode, secret: unknown, itemIndex: number): void {
   const problem = webhookSecretProblem(secret);
   if (problem) {
     throw new NodeOperationError(node, problem, { itemIndex });
@@ -81,8 +81,18 @@ export async function buildWebhookRequest(
       itemIndex,
     );
     const body: Record<string, unknown> = {};
-    for (const key of ['sessionId', 'webhookId'] as const) {
-      const value = optionalNonBlank(this, fields[key] as string | undefined, key, itemIndex, 128);
+    for (const [key, label] of [
+      ['sessionId', 'Session ID'],
+      ['webhookId', 'Webhook ID'],
+    ] as const) {
+      const value = optionalNonBlank(
+        this,
+        fields[key] as string | undefined,
+        label,
+        itemIndex,
+        128,
+        'Remove the option to leave the selection unrestricted.',
+      );
       if (value !== undefined) body[key] = value;
     }
     if (fields.ids !== undefined) {
@@ -153,9 +163,10 @@ export async function buildWebhookRequest(
       throw new NodeOperationError(this.getNode(), 'URL cannot be empty', { itemIndex });
     }
     const body: Record<string, unknown> = { url, events };
-    const webhookSecret = this.getNodeParameter('webhookSecret', itemIndex, '') as string;
-    assertSecretLength(this.getNode(), webhookSecret, itemIndex);
-    if (webhookSecret) {
+    const rawWebhookSecret: unknown = this.getNodeParameter('webhookSecret', itemIndex, '');
+    assertSecretLength(this.getNode(), rawWebhookSecret, itemIndex);
+    const webhookSecret = normalizeWebhookSecret(rawWebhookSecret);
+    if (webhookSecret !== undefined) {
       body.secret = webhookSecret;
     }
     // The same three optional fields the Update operation already exposes. Filters
@@ -247,13 +258,12 @@ export async function buildWebhookRequest(
     // spelled with its own toggle instead.
     if (updateFields.clearSecret === true) {
       body.secret = '';
-    } else {
-      // A number is a secret out of an expression and reads as its digits. Skipping it
-      // reported a rotation that never happened, with the other fields still sent.
-      const secret =
-        typeof updateFields.secret === 'number' ? String(updateFields.secret) : updateFields.secret;
-      if (typeof secret === 'string' && secret.trim() !== '') {
-        assertSecretLength(this.getNode(), secret, itemIndex);
+    } else if (updateFields.secret !== undefined && updateFields.secret !== '') {
+      // Validate every non-empty value (including non-strings and whitespace) rather
+      // than silently dropping it and returning 200 without rotating the secret.
+      assertSecretLength(this.getNode(), updateFields.secret, itemIndex);
+      const secret = normalizeWebhookSecret(updateFields.secret);
+      if (secret !== undefined) {
         body.secret = secret;
       }
     }

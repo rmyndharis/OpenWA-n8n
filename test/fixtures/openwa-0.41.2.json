@@ -1,6 +1,6 @@
 {
-  "version": "0.40.0",
-  "commit": "2ebdf495b0179c3a13bbaa62d85ded6bbe3091fb",
+  "version": "0.41.2",
+  "commit": "6c01a06f406fd4c8304b24bf8d2e676334908db6",
   "repository": "rmyndharis/OpenWA",
   "contract": {
     "webhookEvents": [
@@ -23,6 +23,20 @@
       "click-button", "forward", "reply", "send-album", "send-audio", "send-contact", "send-document",
       "send-image", "send-location", "send-poll", "send-sticker", "send-template", "send-text", "send-video"
     ],
+    "sendIdempotencyKey": {
+      "index": "UQ_send_idempotency_keys_session_apikey_key",
+      "columns": ["sessionId", "apiKeyId", "idempotencyKey"],
+      "unique": true,
+      "fields": { "sessionId": "string", "apiKeyId": "string", "idempotencyKey": "string" }
+    },
+    "sendTemplate": {
+      "method": "POST",
+      "path": "sessions/:sessionId/messages/send-template",
+      "role": "ApiKeyRole.OPERATOR",
+      "chatScoped": "fenced",
+      "idempotent": true,
+      "capabilities": ["ApiKeyCapability.MESSAGES_SEND", "ApiKeyCapability.TEMPLATES_READ"]
+    },
     "statusPath": "sessions/:sessionId/status",
     "statusIdempotentSendPaths": ["send-image", "send-text", "send-video", "send-voice"],
     "groupCreate": {
@@ -139,8 +153,11 @@
     },
     "redrive": {
       "method": "POST", "path": "webhooks/delivery-failures/redrive", "role": "ApiKeyRole.ADMIN",
+      "capabilities": ["ApiKeyCapability.WEBHOOKS_WRITE"],
+      "responseStatuses": [200, 403, 503],
+      "outOfScopeError": "ForbiddenException",
       "fields": {
-        "sessionId": { "IsOptional": [], "IsString": [], "MaxLength": [128] },
+        "sessionId": { "IsOptional": [], "IsString": [], "MinLength": [1], "MaxLength": [128] },
         "webhookId": { "IsOptional": [], "IsString": [], "MaxLength": [128] },
         "ids": { "IsOptional": [], "IsArray": [], "ArrayMaxSize": [500], "IsString": [{ "each": true }], "MaxLength": [128, { "each": true }] },
         "limit": { "IsOptional": [], "IsInt": [], "Min": [1], "Max": [500] }

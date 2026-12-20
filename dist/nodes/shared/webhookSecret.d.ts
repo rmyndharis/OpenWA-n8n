@@ -9,8 +9,13 @@
 export declare const MIN_WEBHOOK_SECRET_LENGTH = 16;
 export declare const MAX_WEBHOOK_SECRET_LENGTH = 255;
 /**
+ * Normalizes an accepted webhook secret value (string or finite number) to its
+ * wire string form, or returns undefined when absent/empty.
+ */
+export declare function normalizeWebhookSecret(value: unknown): string | undefined;
+/**
  * The reason the server would refuse this secret at registration, or null when it
  * would accept it. Empty (or missing) means "no signing", which every server
  * version allows.
  */
-export declare function webhookSecretProblem(value: string): string | null;
+export declare function webhookSecretProblem(value: unknown): string | null;

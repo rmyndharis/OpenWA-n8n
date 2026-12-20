@@ -59,14 +59,7 @@ async function buildGroupRequest(operation, itemIndex) {
     // --- Session-level operations (no group id) --------------------------------
     if (operation === 'list') {
         const options = this.getNodeParameter('groupListOptions', itemIndex, {});
-        const qs = {};
-        if (options.limit !== undefined) {
-            qs.limit = options.limit;
-        }
-        if (options.offset !== undefined) {
-            qs.offset = options.offset;
-        }
-        return { endpoint: base, method: 'GET', body: {}, qs };
+        return { endpoint: base, method: 'GET', body: {}, qs: (0, params_1.toQueryParams)(options) };
     }
     if (operation === 'create') {
         const name = (0, params_1.asText)(this.getNodeParameter('groupName', itemIndex), 'Group name');

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.buildCallRequest = buildCallRequest;
+const n8n_workflow_1 = require("n8n-workflow");
 const sanitizePathParam_1 = require("../../shared/sanitizePathParam");
 const params_1 = require("./params");
 /**
@@ -23,6 +24,9 @@ async function buildCallRequest(operation, itemIndex) {
             const startTime = raw === '' || raw === undefined || raw === null
                 ? Date.now()
                 : (0, params_1.toEpochMs)(this, raw, 'Start time', itemIndex);
+            if (!Number.isSafeInteger(startTime) || startTime < 1 || startTime > 8_640_000_000_000_000) {
+                throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Start time must be a whole epoch-millisecond timestamp in the valid range', { itemIndex });
+            }
             return {
                 endpoint: `${base}/link`,
                 method: 'POST',

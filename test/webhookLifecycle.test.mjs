@@ -504,7 +504,15 @@ test('checkExists and webhookConfigHash: treat expression-supplied event lists i
 test('the webhook path is scoped to the session id', () => {
   const webhooks = new OpenWaTrigger().description.webhooks;
   assert.equal(webhooks.length, 1);
-  assert.equal(webhooks[0].path, '={{ "openwa-" + $parameter["sessionId"] }}');
+  assert.equal(
+    webhooks[0].path,
+    '={{ "openwa-" + encodeURIComponent(String($parameter["sessionId"] ?? "").trim()) }}',
+  );
+});
+
+test('subtitle safely formats array and non-array events expressions', () => {
+  const subtitle = new OpenWaTrigger().description.subtitle;
+  assert.match(subtitle, /Array\.isArray\(\$parameter\["events"\]\)/);
 });
 
 // --- server-side filters ---
@@ -700,4 +708,29 @@ test('create: a listed registration without an id is left alone', async () => {
   });
   assert.equal(await hooks().create.call(ctx), true);
   assert.equal(calls.some((c) => c.method === 'DELETE'), false);
+});
+
+test('create: refuses non-string or NUL webhook secrets before deleting leftovers', async () => {
+  for (const secret of [{}, ['1234567890123456'], true, Object.create(null), '123456789012345\0']) {
+    const { ctx, calls } = makeCtx({
+      webhookId: undefined,
+      storedSessionId: undefined,
+      secret,
+      listResponse: [{ id: 'keep-me', url: WEBHOOK_URL }],
+    });
+    await assert.rejects(() => hooks().create.call(ctx), /Webhook secret/);
+    assert.equal(calls.length, 0, 'invalid secret must stop before any HTTP call');
+  }
+});
+
+test('create: wraps a null 200 response as NodeApiError instead of TypeError', async () => {
+  const { ctx } = makeCtx({
+    webhookId: undefined,
+    storedSessionId: undefined,
+    createResponse: null,
+  });
+  await assert.rejects(
+    () => hooks().create.call(ctx),
+    (err) => err instanceof NodeApiError && /Webhook created but no ID returned in response/.test(err.message),
+  );
 });

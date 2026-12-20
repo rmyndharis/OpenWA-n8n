@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const snapshot = JSON.parse(
-  await readFile(new URL('../test/fixtures/openwa-0.40.0.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../test/fixtures/openwa-0.41.2.json', import.meta.url), 'utf8'),
 );
 const paths = [
   'src/modules/webhook/dto/webhook.dto.ts',
@@ -33,6 +33,7 @@ const paths = [
   'src/modules/auth/auth-validate.controller.ts',
   'src/modules/message/album-partial-send.error.ts',
   'src/engine/interfaces/whatsapp-engine.interface.ts',
+  'src/modules/message/entities/send-idempotency-key.entity.ts',
 ];
 
 function decorators(node) {
@@ -103,7 +104,7 @@ function stringArray(source, name) {
 
 function dtoFields(source, name, constants = {}, selected, allowedValidators) {
   const validators = allowedValidators ?? [
-    'IsOptional', 'IsString', 'IsArray', 'IsObject', 'IsInt', 'MaxLength', 'ArrayMinSize',
+    'IsOptional', 'IsString', 'IsArray', 'IsObject', 'IsInt', 'MinLength', 'MaxLength', 'ArrayMinSize',
     'ArrayMaxSize', 'Min', 'Max', 'IsNotEmpty', 'IsIn', 'NoNulCharacter', 'Matches', 'IsMediaUrl',
   ];
   return Object.fromEntries(
@@ -243,6 +244,10 @@ function route(source, className, methodName, parameterDecorator, dtoName, optio
   if (options.includeIdempotent && metadata.some((d) => d.name === 'IdempotentSend')) {
     result.idempotent = true;
   }
+  if (options.includeCapabilities) {
+    const capability = metadata.find((d) => d.name === 'Capability');
+    if (capability) result.capabilities = capability.args;
+  }
   if (metadata.some((d) => d.name === 'RequireUnscopedKey')) result.unscoped = true;
   if (metadata.some((d) => d.name === 'CapabilityAgnostic')) result.capabilityAgnostic = true;
   if ([...decorators(controller), ...metadata].some((d) => d.name === 'Public')) result.public = true;
@@ -318,6 +323,99 @@ function methodThrowsWrapper(source, className, methodName, wrapperName) {
   return wrapperName;
 }
 
+function methodThrowsNew(source, className, methodName, exceptionClass) {
+  const method = declaration(source, className).members.find(
+    (m) => ts.isMethodDeclaration(m) && m.name.getText() === methodName,
+  );
+  assert(method?.body, `Missing method ${className}.${methodName}`);
+  let found = false;
+  function visit(node) {
+    if (ts.isFunctionLike(node)) return;
+    if (
+      ts.isThrowStatement(node) &&
+      node.expression &&
+      ts.isNewExpression(node.expression) &&
+      node.expression.expression.getText() === exceptionClass
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(method.body);
+  assert(found, `Missing throw new ${exceptionClass}(...) in ${className}.${methodName}`);
+  return exceptionClass;
+}
+
+function methodResponseStatuses(source, className, methodName) {
+  const method = declaration(source, className).members.find(
+    (m) => ts.isMethodDeclaration(m) && m.name.getText() === methodName,
+  );
+  assert(method, `Missing method ${className}.${methodName}`);
+  const statuses = (ts.getDecorators(method) ?? [])
+    .map((d) => d.expression)
+    .filter((expr) => ts.isCallExpression(expr) && expr.expression.getText() === 'ApiResponse')
+    .map((expr) => {
+      const arg = expr.arguments[0];
+      assert(arg && ts.isObjectLiteralExpression(arg), `Nonliteral ApiResponse argument on ${className}.${methodName}`);
+      const statusProp = arg.properties.find(
+        (p) => ts.isPropertyAssignment(p) && p.name.getText() === 'status',
+      );
+      assert(statusProp, `Missing status in ApiResponse on ${className}.${methodName}`);
+      return validationArgument(statusProp.initializer);
+    });
+  return [...new Set(statuses)].sort((a, b) => a - b);
+}
+
+function uniqueEntityIndex(source, className, indexName, requiredColumns) {
+  const cls = declaration(source, className);
+  const indexCall = (ts.getDecorators(cls) ?? [])
+    .map((d) => d.expression)
+    .find(
+      (expr) =>
+        ts.isCallExpression(expr) &&
+        expr.expression.getText() === 'Index' &&
+        expr.arguments.length >= 3 &&
+        ts.isStringLiteral(expr.arguments[0]) &&
+        expr.arguments[0].text === indexName,
+    );
+  assert(indexCall, `Missing @Index('${indexName}', ...) on ${className}`);
+  const columnsArg = indexCall.arguments[1];
+  assert(ts.isArrayLiteralExpression(columnsArg), `Nonliteral index columns on ${className}`);
+  const columns = columnsArg.elements.map((el) => {
+    assert(ts.isStringLiteral(el), `Nonliteral index column on ${className}`);
+    return el.text;
+  });
+  const opts = validationArgument(indexCall.arguments[2]);
+  assert.equal(opts.unique, true, `Index ${indexName} on ${className} must be unique`);
+  const fields = Object.fromEntries(
+    requiredColumns.map((col) => {
+      const member = cls.members.find(
+        (m) => ts.isPropertyDeclaration(m) && m.name.getText() === col,
+      );
+      assert(member && !member.questionToken && member.type, `Missing required field ${className}.${col}`);
+      const columnDec = (ts.getDecorators(member) ?? [])
+        .map((d) => d.expression)
+        .find((expr) => ts.isCallExpression(expr) && expr.expression.getText() === 'Column');
+      assert(columnDec, `Missing @Column() decorator on ${className}.${col}`);
+      if (columnDec.arguments.length > 0 && ts.isObjectLiteralExpression(columnDec.arguments[0])) {
+        const nullableProp = columnDec.arguments[0].properties.find(
+          (p) => ts.isPropertyAssignment(p) && p.name.getText() === 'nullable',
+        );
+        if (nullableProp) {
+          assert.notEqual(
+            validationArgument(nullableProp.initializer),
+            true,
+            `Column ${className}.${col} must not be nullable`,
+          );
+        }
+      }
+      return [col, member.type.getText()];
+    }),
+  );
+  return { index: indexName, columns, unique: true, fields };
+}
+
 try {
   const sources = await Promise.all(
     paths.map(async (path) => {
@@ -360,6 +458,7 @@ try {
     authValidate,
     albumPartialSendError,
     whatsappEngineInterface,
+    sendIdempotencyKeyEntity,
   ] = sources;
   const capabilityEnum = apiKeyPermissions.statements.find(
     (node) => ts.isEnumDeclaration(node) && node.name.text === 'ApiKeyCapability',
@@ -464,14 +563,6 @@ try {
     decorators(m).some((d) => d.name === 'Get' && d.args.length === 0),
   );
   assert(list, 'Missing message listing route');
-  const redrive = webhookController.members
-    .filter(ts.isMethodDeclaration)
-    .find((m) =>
-      decorators(m).some((d) => d.name === 'Post' && d.args[0] === 'delivery-failures/redrive'),
-    );
-  assert(redrive, 'Missing redrive route');
-  route(webhooksList, 'WebhooksListController', 'redriveDeliveryFailures', 'Body', 'RedriveWebhookDeliveriesDto');
-  const redriveDecorators = decorators(redrive);
   const fields = dtoFields(webhook, 'RedriveWebhookDeliveriesDto');
   const actual = {
     apiKeyCapabilities,
@@ -492,6 +583,17 @@ try {
       .filter((m) => decorators(m).some((d) => d.name === 'IdempotentSend'))
       .map((m) => decorators(m).find((d) => d.name === 'Post')?.args[0])
       .sort(),
+    sendIdempotencyKey: uniqueEntityIndex(
+      sendIdempotencyKeyEntity,
+      'SendIdempotencyKey',
+      'UQ_send_idempotency_keys_session_apikey_key',
+      ['sessionId', 'apiKeyId', 'idempotencyKey'],
+    ),
+    sendTemplate: route(message, 'MessageController', 'sendTemplate', 'Body', 'SendTemplateMessageDto', {
+      includeChatScope: true,
+      includeIdempotent: true,
+      includeCapabilities: true,
+    }),
     statusPath,
     statusIdempotentSendPaths: statusMethods
       .filter((m) => decorators(m).some((d) => d.name === 'IdempotentSend'))
@@ -599,9 +701,16 @@ try {
       ['messages'],
     ).messages,
     redrive: {
-      method: 'POST',
-      path: `${webhookPath}/${redriveDecorators.find((d) => d.name === 'Post').args[0]}`,
-      role: redriveDecorators.find((d) => d.name === 'RequireRole')?.args[0],
+      ...route(webhooksList, 'WebhooksListController', 'redriveDeliveryFailures', 'Body', 'RedriveWebhookDeliveriesDto', {
+        includeCapabilities: true,
+      }),
+      responseStatuses: methodResponseStatuses(webhooksList, 'WebhooksListController', 'redriveDeliveryFailures'),
+      outOfScopeError: methodThrowsNew(
+        webhooksList,
+        'WebhooksListController',
+        'redriveDeliveryFailures',
+        'ForbiddenException',
+      ),
       fields,
     },
     groupMemberLabel: {

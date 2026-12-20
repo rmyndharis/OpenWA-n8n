@@ -74,7 +74,15 @@ function currentSessionId(ctx) {
         return null;
     }
     const trimmed = sessionId.trim();
-    return trimmed ? encodeURIComponent(trimmed) : null;
+    if (!trimmed || trimmed === '.' || trimmed === '..') {
+        return null;
+    }
+    try {
+        return encodeURIComponent(trimmed);
+    }
+    catch {
+        return null;
+    }
 }
 /**
  * Builds the option list. `labelKeys` is tried in order so each resource can

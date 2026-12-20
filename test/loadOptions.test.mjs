@@ -69,6 +69,15 @@ test('a session id is percent-encoded into the loader URL', async () => {
   assert.equal(ctx.calls[0].options.url, `${BASE}/api/sessions/my%20session%2F..%2Fx/labels`);
 });
 
+test('dot-segment session ids make no request in session-scoped loaders', async () => {
+  for (const sessionId of ['.', '..', ' .. ', 'half\uD800']) {
+    const ctx = makeCtx({ sessionId, response: [{ id: 'g1', name: 'Group' }] });
+    const options = await loadOptions.getGroups.call(ctx);
+    assert.deepEqual(options, []);
+    assert.equal(ctx.calls.length, 0, `must not send a request for ${JSON.stringify(sessionId)}`);
+  }
+});
+
 test('getWebhooks labels entries by URL, since webhooks carry no name', async () => {
   const ctx = makeCtx({ response: [{ id: 'w1', url: 'https://n8n.example/hook' }] });
   const options = await loadOptions.getWebhooks.call(ctx);

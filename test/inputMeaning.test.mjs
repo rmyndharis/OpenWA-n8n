@@ -10,7 +10,7 @@ import { parseBulkMessages } from '../dist/nodes/OpenWa/bulkMessages.js';
 const { OpenWa } = nodeModule;
 const BASE = 'http://localhost:2785';
 
-function makeCtx(params, { binary = null, timezone = 'UTC' } = {}) {
+function makeCtx(params, { binary = null, timezone = 'UTC', nodeParameters = {} } = {}) {
   const calls = [];
   return {
     calls,
@@ -25,7 +25,7 @@ function makeCtx(params, { binary = null, timezone = 'UTC' } = {}) {
       type: 'n8n-nodes-openwa.openWa',
       typeVersion: 2,
       position: [0, 0],
-      parameters: {},
+      parameters: nodeParameters,
     }),
     helpers: {
       httpRequestWithAuthentication: async (_cred, options) => {
@@ -415,4 +415,149 @@ test('a webhook secret is never trimmed, on Create or Update', async () => {
     updateFields: { secret },
   });
   assert.equal(update.body.secret, secret);
+});
+
+test('Webhook Create and Update reject non-string, whitespace-short, and NUL secrets consistently', async () => {
+  const update = (secret) => ({
+    resource: 'webhook',
+    operation: 'update',
+    webhookId: 'w1',
+    updateFields: { secret },
+  });
+  for (const bad of [{}, ['1234567890123456'], true, new Date(), Object.create(null)]) {
+    await refuses(webhookCreate({ webhookSecret: bad }), /Webhook secret must be a string/);
+    await refuses(update(bad), /Webhook secret must be a string/);
+  }
+  await refuses(webhookCreate({ webhookSecret: '123456789012345\0' }), /null characters/);
+  await refuses(update('123456789012345\0'), /null characters/);
+  await refuses(update('   '), /at least 16 characters/);
+  const spaces16 = ' '.repeat(16);
+  assert.equal((await run(webhookCreate({ webhookSecret: spaces16 }))).body.secret, spaces16);
+  assert.equal((await run(update(spaces16))).body.secret, spaces16);
+  assert.equal(
+    (await run(webhookCreate({ webhookSecret: 1234567890123456 }))).body.secret,
+    '1234567890123456',
+  );
+});
+
+test('Status Send Text omits blank font and refuses non-integer or invalid font values', async () => {
+  const base = (statusFont) => ({
+    resource: 'status',
+    operation: 'sendText',
+    statusText: 'Hello',
+    statusFont,
+  });
+  for (const omitted of ['', '   ', null, undefined, -1, '-1']) {
+    assert.equal('font' in (await run(base(omitted))).body, false);
+  }
+  assert.equal((await run(base(0))).body.font, 0);
+  assert.equal((await run(base('6'))).body.font, 6);
+  for (const bad of [false, true, [], {}, NaN, 1.5, -2, 'abc']) {
+    await refuses(base(bad), /Font must be an integer font ID or -1 for default/);
+  }
+});
+
+test('Query params drop whitespace-only defaults and reject NaN, Infinity, objects, and arrays', async () => {
+  const chatList = await run({
+    resource: 'chat',
+    operation: 'list',
+    chatListOptions: { limit: '   ', offset: '' },
+  });
+  assert.equal(chatList.qs, undefined);
+  await refuses(
+    { resource: 'chat', operation: 'list', chatListOptions: { limit: NaN } },
+    /not a valid number/,
+  );
+  await refuses(
+    { resource: 'chat', operation: 'list', chatListOptions: { limit: Infinity } },
+    /not a valid number/,
+  );
+
+  const groupList = await run({
+    resource: 'group',
+    operation: 'list',
+    groupListOptions: { limit: '   ', offset: null },
+  });
+  assert.equal(groupList.qs, undefined);
+  await refuses(
+    { resource: 'group', operation: 'list', groupListOptions: { search: '' } },
+    /search has no value/,
+  );
+  for (const bad of [NaN, {}, ['a']]) {
+    await refuses(
+      { resource: 'group', operation: 'list', groupListOptions: { limit: bad } },
+      /valid number|single value/,
+    );
+  }
+});
+
+test('Message Send Contact enforces non-empty and DTO max lengths on contactName and contactNumber', async () => {
+  const base = {
+    resource: 'message',
+    operation: 'sendContact',
+    chatId: '628123456789@c.us',
+    contactName: 'Alice',
+    contactNumber: '628123456789',
+  };
+  await refuses({ ...base, contactName: '   ' }, /Contact name cannot be empty/);
+  await refuses({ ...base, contactName: 'a'.repeat(256) }, /Contact name cannot exceed 255/);
+  await refuses({ ...base, contactNumber: '   ' }, /Contact number cannot be empty/);
+  await refuses({ ...base, contactNumber: '1'.repeat(31) }, /Contact number cannot exceed 30/);
+});
+
+test('Session Update Config validates integer reconnect settings and bounds', async () => {
+  const updateCfg = (sessionConfigFields) => ({
+    resource: 'session',
+    operation: 'updateConfig',
+    sessionConfigFields,
+  });
+  for (const bad of [2.5, -0.5, NaN, 'abc']) {
+    await refuses(updateCfg({ maxReconnectAttempts: bad }), /Max Reconnect Attempts/);
+  }
+  for (const bad of [999, 300001, 1500.5, '', NaN, 'abc']) {
+    await refuses(updateCfg({ reconnectBaseDelay: bad }), /Reconnect Base Delay/);
+  }
+  assert.equal((await run(updateCfg({ reconnectBaseDelay: '1000' }))).body.reconnectBaseDelay, 1000);
+});
+
+test('Chat Mute and Call Create Link reject fractional epoch-ms timestamps', async () => {
+  await refuses(
+    {
+      resource: 'chat',
+      operation: 'mute',
+      chatId: '628123456789@c.us',
+      muteUntil: 1800000000000.5,
+    },
+    /Mute Until must be a whole epoch-millisecond timestamp/,
+  );
+  await refuses(
+    {
+      resource: 'call',
+      operation: 'createLink',
+      callLinkType: 'video',
+      callLinkStartTime: 1800000000000.5,
+    },
+    /Start time must be a whole epoch-millisecond timestamp/,
+  );
+});
+
+test('Webhook Redrive names display labels when an optional ID resolves blank', async () => {
+  await refuses(
+    {
+      resource: 'webhook',
+      operation: 'redriveDeliveryFailures',
+      redriveOptions: { sessionId: '' },
+    },
+    /Session ID cannot be blank\. Remove the option to leave the selection unrestricted\./,
+    { nodeParameters: { redriveOptions: { sessionId: '={{ $json.missing }}' } } },
+  );
+  await refuses(
+    {
+      resource: 'webhook',
+      operation: 'redriveDeliveryFailures',
+      redriveOptions: { webhookId: '' },
+    },
+    /Webhook ID cannot be blank\. Remove the option to leave the selection unrestricted\./,
+    { nodeParameters: { redriveOptions: { webhookId: '={{ $json.missing }}' } } },
+  );
 });

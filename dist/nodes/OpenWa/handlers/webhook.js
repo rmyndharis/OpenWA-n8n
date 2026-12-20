@@ -56,8 +56,11 @@ async function buildWebhookRequest(operation, itemIndex) {
         const fields = this.getNodeParameter('redriveOptions', itemIndex, {});
         (0, params_1.assertFieldsResolved)(this, fields, { sessionId: 'Session ID', webhookId: 'Webhook ID', ids: 'Failure IDs', limit: 'Limit' }, 'Remove the option to leave the selection unrestricted.', itemIndex);
         const body = {};
-        for (const key of ['sessionId', 'webhookId']) {
-            const value = (0, params_1.optionalNonBlank)(this, fields[key], key, itemIndex, 128);
+        for (const [key, label] of [
+            ['sessionId', 'Session ID'],
+            ['webhookId', 'Webhook ID'],
+        ]) {
+            const value = (0, params_1.optionalNonBlank)(this, fields[key], label, itemIndex, 128, 'Remove the option to leave the selection unrestricted.');
             if (value !== undefined)
                 body[key] = value;
         }
@@ -109,9 +112,10 @@ async function buildWebhookRequest(operation, itemIndex) {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'URL cannot be empty', { itemIndex });
         }
         const body = { url, events };
-        const webhookSecret = this.getNodeParameter('webhookSecret', itemIndex, '');
-        assertSecretLength(this.getNode(), webhookSecret, itemIndex);
-        if (webhookSecret) {
+        const rawWebhookSecret = this.getNodeParameter('webhookSecret', itemIndex, '');
+        assertSecretLength(this.getNode(), rawWebhookSecret, itemIndex);
+        const webhookSecret = (0, webhookSecret_1.normalizeWebhookSecret)(rawWebhookSecret);
+        if (webhookSecret !== undefined) {
             body.secret = webhookSecret;
         }
         // The same three optional fields the Update operation already exposes. Filters
@@ -181,12 +185,12 @@ async function buildWebhookRequest(operation, itemIndex) {
         if (updateFields.clearSecret === true) {
             body.secret = '';
         }
-        else {
-            // A number is a secret out of an expression and reads as its digits. Skipping it
-            // reported a rotation that never happened, with the other fields still sent.
-            const secret = typeof updateFields.secret === 'number' ? String(updateFields.secret) : updateFields.secret;
-            if (typeof secret === 'string' && secret.trim() !== '') {
-                assertSecretLength(this.getNode(), secret, itemIndex);
+        else if (updateFields.secret !== undefined && updateFields.secret !== '') {
+            // Validate every non-empty value (including non-strings and whitespace) rather
+            // than silently dropping it and returning 200 without rotating the secret.
+            assertSecretLength(this.getNode(), updateFields.secret, itemIndex);
+            const secret = (0, webhookSecret_1.normalizeWebhookSecret)(updateFields.secret);
+            if (secret !== undefined) {
                 body.secret = secret;
             }
         }
