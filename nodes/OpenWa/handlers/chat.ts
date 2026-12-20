@@ -119,6 +119,13 @@ export async function buildChatRequest(
       // The key is always present. Omitting it is a 400, while an explicit null is
       // how a chat is unmuted, so blank has to become null rather than disappear.
       const muteUntil = raw === '' ? null : toEpochMs(this, raw, 'Mute Until', itemIndex);
+      if (muteUntil !== null && !Number.isSafeInteger(muteUntil)) {
+        throw new NodeOperationError(
+          this.getNode(),
+          'Mute Until must be a whole epoch-millisecond timestamp in the valid range',
+          { itemIndex },
+        );
+      }
       return { endpoint: `${base}/mute`, method: 'POST', body: { chatId, muteUntil } };
     }
     case 'setState': {

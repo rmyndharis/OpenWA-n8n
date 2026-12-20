@@ -631,8 +631,8 @@ async function buildMessageRequest(operation, itemIndex) {
         endpoint = `/api/sessions/${sessionId}/messages/send-contact`;
         body = {
             chatId,
-            contactName: (0, params_1.asText)(this.getNodeParameter('contactName', itemIndex), 'Contact name'),
-            contactNumber: (0, params_1.asText)(this.getNodeParameter('contactNumber', itemIndex), 'Contact number'),
+            contactName: (0, params_1.requireText)(this, 'contactName', 'Contact name', itemIndex, 255),
+            contactNumber: (0, params_1.requireText)(this, 'contactNumber', 'Contact number', itemIndex, 30),
         };
     }
     else if (operation === 'sendBulk') {

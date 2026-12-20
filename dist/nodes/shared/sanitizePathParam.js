@@ -15,6 +15,9 @@ function sanitizePathParam(value, paramName) {
     if (!trimmed) {
         throw new Error(`${paramName} cannot be empty`);
     }
+    if (trimmed === '.' || trimmed === '..') {
+        throw new Error(`${paramName} cannot be '.' or '..'`);
+    }
     if (trimmed.includes('..') || trimmed.includes('/') || trimmed.includes('\\')) {
         throw new Error(`${paramName} contains invalid characters`);
     }

@@ -649,7 +649,7 @@ Payload notes:
 
 - Each delivery is an envelope (`event`, `timestamp`, `sessionId`, `idempotencyKey`, `deliveryId`, …); the actual event payload is under `data`. Read message fields from `data` (for example `data.body`, `data.chatId`).
 - Read the message identifier from `data.id` (incoming payloads use `id`, not `messageId`).
-- De-duplicate on `idempotencyKey`, not `deliveryId`. `idempotencyKey` identifies the *event* and is reused across both retries and crash replays; `deliveryId` identifies a single *attempt* and is re-minted on every replay, so keying on it misses exactly the duplicate you are trying to catch.
+- De-duplicate on `(event, idempotencyKey)`, not `deliveryId`. `idempotencyKey` identifies the message/event and is reused across both retries and crash replays (Note-to-Self messages emit both `message.sent` and `message.received` under the same `idempotencyKey`, so pairing it with `event` preserves both); `deliveryId` identifies a single *attempt* and is re-minted on every replay, so keying on it misses exactly the duplicate you are trying to catch.
 - Message `type` is engine-neutral: voice notes are `voice`, shared contacts are `contact`, and plain chats are `text`.
 - Forwarded messages carry `data.isForwarded: true` (omitted when not forwarded) and `data.forwardingScore` (when positive) on `message.received` and `message.sent` deliveries, and `isForwarded` / `forwardingScore` on **Message > Get History** items (server ≥ 0.29.1; stripped on `revoked` placeholders and not stored in **Message > List** rows).
 - On Baileys (server ≥ 0.34.0), a photo or video belonging to a WhatsApp album carries `data.album` (`{ id, index? }`, with `index` set only on albums sent through this gateway) on `message.received` and `message.sent`, and `metadata.album` on **Message > List** rows (`message.ack` can also reference the album header `id`).
@@ -662,11 +662,11 @@ Payload notes:
 
 ### Duplicate deliveries
 
-OpenWA guarantees at-least-once delivery: it retries a failed POST, and it replays any delivery stranded by a gateway crash. Both carry the same `idempotencyKey`, so the same event can reach n8n twice and would otherwise run the workflow twice. Enable **Deduplicate Deliveries** on the Trigger to drop repeats; the node remembers the 500 most recent idempotency keys (kept in workflow static data), falling back to `deliveryId` on a gateway too old to send one.
+OpenWA guarantees at-least-once delivery: it retries a failed POST, and it replays any delivery stranded by a gateway crash. Both carry the same `idempotencyKey`, so the same event can reach n8n twice and would otherwise run the workflow twice. Enable **Deduplicate Deliveries** on the Trigger to drop repeats; the node remembers the 500 most recent `(event, idempotencyKey)` fingerprints (kept in workflow static data, preserving both `message.sent` and `message.received` on Note-to-Self messages), falling back to `deliveryId` on a gateway too old to send one.
 
 It is best-effort: n8n saves the record of seen events once per delivery, so deliveries that overlap can each miss the other, and a replay of one of them can then still run. The same happens when the workflow writes its own static data and an earlier run finishes after a later delivery arrived. Enable it when downstream actions are not idempotent.
 
-> **n8n 2.19.2 to 2.45:** from n8n 2.19.2 (checked up to 2.45.3) the record of seen events is not saved, because n8n resets its change flag before it persists the Trigger's static data, so the option has no effect there. n8n 1.123.87 and 2.19.0 save it as described. n8n fixed this in 2.46 ([n8n-io/n8n#42081](https://github.com/n8n-io/n8n/pull/42081)); the fix is in the source of 2.46.4 and later. On the affected versions, de-duplicate downstream on `idempotencyKey`.
+> **n8n 2.19.2 to 2.45:** from n8n 2.19.2 (checked up to 2.45.3) the record of seen events is not saved, because n8n resets its change flag before it persists the Trigger's static data, so the option has no effect there. n8n 1.123.87 and 2.19.0 save it as described. n8n fixed this in 2.46 ([n8n-io/n8n#42081](https://github.com/n8n-io/n8n/pull/42081)); the fix is in the source of 2.46.4 and later. On the affected versions, de-duplicate downstream on `(event, idempotencyKey)`.
 
 ### Registration and server changes
 
@@ -688,7 +688,7 @@ The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or l
 - **Send Template requires `templates:read` (server ≥ 0.41.0):** **Message > Send Template** now checks both `messages:send` and `templates:read`, returning `403` when either capability is listed in `deniedPermissions`.
 - **Webhook redrive `403`, `503`, and non-empty `sessionId` (server ≥ 0.41.0):** **Webhook > Redrive Delivery Failures** requires a non-empty `sessionId` (`1-128` chars, already enforced by this node), returns `403 Forbidden` when the requested `sessionId` is outside the calling key's `allowedSessions` (instead of `200 OK` with zero counts), runs disjoint sessions concurrently behind per-session serialization and an unscoped barrier, and answers `503 Service Unavailable` when the redrive queue is saturated.
 - **HA live-owner peer verification (server ≥ 0.41.0, hardened in 0.41.1 and 0.41.2):** When `SESSION_PROXY_SECRET` is configured, live-owner cross-node forwarding verifies peer cluster membership before relaying caller credentials across all forwarded session routes, failing closed with `503` without local fallback if verification fails (including during rolling upgrades from `0.40.0` on a path-prefixed `NODE_URL` with a trailing slash). Server boot validation also rejects `NODE_URL` values containing `?` or `#`.
-- **Automation rules, search, and status media budget (server ≥ 0.41.0):** Gateway automation rules suppress auto-replies (without consuming cooldown) on chats whose integration-plugin handover state is `human` or `closed`; **System > Search** intersects `?sessionId=` with `allowedSessions` (returning empty results when out of scope); and on `whatsapp-web.js`, **Status > Get All** caps aggregate decoded media per call at `STATUS_COLLECT_MEDIA_BUDGET_BYTES` (default 50 MiB), falling back to metadata-only markers once exceeded.
+- **Automation rules, search, and status media budget (server ≥ 0.41.0):** Gateway automation rules suppress auto-replies (without consuming cooldown) on chats whose integration-plugin handover state is `human` or `closed`; **System > Search** intersects `?sessionId=` with `allowedSessions` (returning empty results when out of scope); and on `whatsapp-web.js`, **Status > List** and **Status > Get by Contact** cap aggregate decoded media per call at `STATUS_COLLECT_MEDIA_BUDGET_BYTES` (default 50 MiB), falling back to metadata-only markers once exceeded.
 
 ### OpenWA 0.40.0 behavior
 
@@ -704,9 +704,9 @@ The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or l
 
 ### OpenWA 0.38.0 behavior
 
-- On Baileys, **Message > Send Image**, **Message > Send Product**, **Message > Send Album**, **Message > Send Bulk** (image items), **Status > Send Image**, **Profile > Update Picture**, and **Group > Set Picture** reject SVGs and images over 50M pixels with `400` before writing to the socket (freeing any `Idempotency Key` on sends). Sticker and custom link-preview thumbnail conversions also reject images over 50M pixels with `400`, and answer `503` (nothing sent) when the image conversion queue is full.
+- On Baileys, **Message > Send Image**, **Message > Send Product**, **Message > Send Album**, **Message > Send Bulk** (image items), **Status > Send Image**, **Profile > Set Picture**, and **Group > Set Picture** reject SVGs and images over 50M pixels with `400` before writing to the socket (freeing any `Idempotency Key` on sends). Sticker and custom link-preview thumbnail conversions also reject images over 50M pixels with `400`, and answer `503` (nothing sent) when the image conversion queue is full.
 - On Baileys, a message sent from a Meta Click-to-WhatsApp ad or promoted Facebook post carries `data.adReferral` on `message.received` and `message.sent`, and `metadata.adReferral` on **Message > List** rows (sender-supplied and unverified; stripped on `revoked` placeholders).
-- Query filter parameters on **Message > List**, **Contact > List**, **Session > List All**, **Webhook > List Delivery Failures**, **Audit > List**, and **System > Search** reject non-scalar values and NUL bytes with `400`.
+- Query filter parameters on **Message > List**, **Contact > List**, **Session > List All**, **Webhook > Get Delivery Failures**, **System > Get Audit Log**, and **System > Search** reject non-scalar values and NUL bytes with `400`.
 
 ### OpenWA 0.37.0 behavior
 

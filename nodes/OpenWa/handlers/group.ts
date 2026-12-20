@@ -5,6 +5,7 @@ import {
   assertFieldsResolved,
   assertListResolved,
   LEAVE_UNCHANGED,
+  toQueryParams,
   toStringList,
   asText,
   textLength,
@@ -92,18 +93,8 @@ export async function buildGroupRequest(
   // --- Session-level operations (no group id) --------------------------------
 
   if (operation === 'list') {
-    const options = this.getNodeParameter('groupListOptions', itemIndex, {}) as {
-      limit?: number;
-      offset?: number;
-    };
-    const qs: IDataObject = {};
-    if (options.limit !== undefined) {
-      qs.limit = options.limit;
-    }
-    if (options.offset !== undefined) {
-      qs.offset = options.offset;
-    }
-    return { endpoint: base, method: 'GET', body: {}, qs };
+    const options = this.getNodeParameter('groupListOptions', itemIndex, {}) as IDataObject;
+    return { endpoint: base, method: 'GET', body: {}, qs: toQueryParams(options) };
   }
 
   if (operation === 'create') {

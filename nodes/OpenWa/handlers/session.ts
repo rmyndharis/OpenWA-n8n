@@ -256,17 +256,26 @@ export async function buildSessionRequest(
         // Number(null) as the real value 0 rather than as missing input.
         const text = asText(fields.maxReconnectAttempts, 'Max Reconnect Attempts');
         const cap = text === '' ? Number.NaN : Number(text);
-        if (!Number.isFinite(cap) || cap < -1 || cap > 20) {
+        if (!Number.isInteger(cap) || cap < -1 || cap > 20) {
           throw new NodeOperationError(
             this.getNode(),
-            'Max Reconnect Attempts must be a number between -1 and 20',
+            'Max Reconnect Attempts must be an integer between -1 and 20',
             { itemIndex },
           );
         }
         body.maxReconnectAttempts = cap === -1 ? null : cap;
       }
       if (fields.reconnectBaseDelay !== undefined) {
-        body.reconnectBaseDelay = fields.reconnectBaseDelay;
+        const text = asText(fields.reconnectBaseDelay, 'Reconnect Base Delay');
+        const delay = text === '' ? Number.NaN : Number(text);
+        if (!Number.isInteger(delay) || delay < 1000 || delay > 300000) {
+          throw new NodeOperationError(
+            this.getNode(),
+            'Reconnect Base Delay must be an integer between 1000 and 300000 milliseconds',
+            { itemIndex },
+          );
+        }
+        body.reconnectBaseDelay = delay;
       }
       if (Object.keys(body).length === 0) {
         throw new NodeOperationError(

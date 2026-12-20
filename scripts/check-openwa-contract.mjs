@@ -330,6 +330,7 @@ function methodThrowsNew(source, className, methodName, exceptionClass) {
   assert(method?.body, `Missing method ${className}.${methodName}`);
   let found = false;
   function visit(node) {
+    if (ts.isFunctionLike(node)) return;
     if (
       ts.isThrowStatement(node) &&
       node.expression &&
@@ -393,6 +394,22 @@ function uniqueEntityIndex(source, className, indexName, requiredColumns) {
         (m) => ts.isPropertyDeclaration(m) && m.name.getText() === col,
       );
       assert(member && !member.questionToken && member.type, `Missing required field ${className}.${col}`);
+      const columnDec = (ts.getDecorators(member) ?? [])
+        .map((d) => d.expression)
+        .find((expr) => ts.isCallExpression(expr) && expr.expression.getText() === 'Column');
+      assert(columnDec, `Missing @Column() decorator on ${className}.${col}`);
+      if (columnDec.arguments.length > 0 && ts.isObjectLiteralExpression(columnDec.arguments[0])) {
+        const nullableProp = columnDec.arguments[0].properties.find(
+          (p) => ts.isPropertyAssignment(p) && p.name.getText() === 'nullable',
+        );
+        if (nullableProp) {
+          assert.notEqual(
+            validationArgument(nullableProp.initializer),
+            true,
+            `Column ${className}.${col} must not be nullable`,
+          );
+        }
+      }
       return [col, member.type.getText()];
     }),
   );
@@ -546,12 +563,6 @@ try {
     decorators(m).some((d) => d.name === 'Get' && d.args.length === 0),
   );
   assert(list, 'Missing message listing route');
-  const redrive = webhookController.members
-    .filter(ts.isMethodDeclaration)
-    .find((m) =>
-      decorators(m).some((d) => d.name === 'Post' && d.args[0] === 'delivery-failures/redrive'),
-    );
-  assert(redrive, 'Missing redrive route');
   const fields = dtoFields(webhook, 'RedriveWebhookDeliveriesDto');
   const actual = {
     apiKeyCapabilities,

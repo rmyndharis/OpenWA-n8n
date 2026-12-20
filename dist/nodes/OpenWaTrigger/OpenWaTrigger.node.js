@@ -20,7 +20,7 @@ class OpenWaTrigger {
             icon: 'file:openwa.svg',
             group: ['trigger'],
             version: 1,
-            subtitle: '={{$parameter["events"].join(", ")}}',
+            subtitle: '={{Array.isArray($parameter["events"]) ? $parameter["events"].join(", ") : String($parameter["events"] ?? "")}}',
             description: 'Starts workflow when OpenWA events occur',
             defaults: {
                 name: 'OpenWA Trigger',
@@ -44,7 +44,7 @@ class OpenWaTrigger {
                     // the path only so a registration is recognisable in the gateway's webhook
                     // list. A change here changes the delivery URL; checkExists detects that via
                     // the config hash and re-registers the webhook on the next activation.
-                    path: '={{ "openwa-" + $parameter["sessionId"] }}',
+                    path: '={{ "openwa-" + encodeURIComponent(String($parameter["sessionId"] ?? "").trim()) }}',
                 },
             ],
             properties: [
@@ -90,10 +90,10 @@ class OpenWaTrigger {
                     name: 'deduplicateDeliveries',
                     type: 'boolean',
                     default: false,
-                    description: "Whether to drop a repeated delivery of the same event, keyed on the envelope's idempotencyKey. OpenWA guarantees at-least-once delivery: it retries a failed POST and replays any delivery stranded by a gateway crash, both under the same idempotencyKey, either of which can otherwise run this workflow twice. Best-effort: n8n saves the record of seen events once per delivery, so deliveries that overlap can each miss the other, and a replay of one of them can then still run. From n8n 2.19.2 until n8n fixed it in 2.46 (the fix is in the source of 2.46.4 and later), n8n does not save the record at all, so the option has no effect there; de-duplicate downstream on idempotencyKey instead.",
+                    description: "Whether to drop a repeated delivery of the same event, keyed on the envelope's event name and idempotencyKey. OpenWA guarantees at-least-once delivery: it retries a failed POST and replays any delivery stranded by a gateway crash, both under the same idempotencyKey, either of which can otherwise run this workflow twice. Including the event name preserves both message.sent and message.received deliveries for Note-to-Self messages, which share one idempotencyKey. Best-effort: n8n saves the record of seen events once per delivery, so deliveries that overlap can each miss the other, and a replay of one of them can then still run. From n8n 2.19.2 until n8n fixed it in 2.46 (the fix is in the source of 2.46.4 and later), n8n does not save the record at all, so the option has no effect there; de-duplicate downstream on (event, idempotencyKey) instead.",
                 },
                 {
-                    displayName: 'Each event arrives as an envelope: <code>event</code>, <code>timestamp</code>, <code>sessionId</code>, <code>idempotencyKey</code>, <code>deliveryId</code>, and the event payload under <code>data</code>. Read message fields from <code>data</code> (e.g. <code>{{ $json.data }}</code>). To de-duplicate downstream, key on <code>idempotencyKey</code>, which identifies the event and is reused across retries and crash replays; <code>deliveryId</code> identifies a single attempt and changes on every replay. Some payloads carry extra fields under <code>data</code>, e.g. <code>isForwarded: true</code> (with <code>forwardingScore</code> when positive) on a forwarded message, <code>type: "masked"</code> for a withheld business message, <code>revokedId</code> on a <code>message.revoked</code> event, <code>album</code> (album header ID and optional index) on a Baileys album photo or video, <code>hdCopyOf</code> on a Baileys HD copy (OpenWA 0.34.0 or later), and <code>adReferral</code> on a Baileys Click-to-WhatsApp ad message (OpenWA 0.38.0 or later).',
+                    displayName: 'Each event arrives as an envelope: <code>event</code>, <code>timestamp</code>, <code>sessionId</code>, <code>idempotencyKey</code>, <code>deliveryId</code>, and the event payload under <code>data</code>. Read message fields from <code>data</code> (e.g. <code>{{ $json.data }}</code>). To de-duplicate downstream, key on <code>(event, idempotencyKey)</code> (Note-to-Self messages share one <code>idempotencyKey</code> across <code>message.sent</code> and <code>message.received</code>); <code>idempotencyKey</code> is reused across retries and crash replays while <code>deliveryId</code> identifies a single attempt and changes on every replay. Some payloads carry extra fields under <code>data</code>, e.g. <code>isForwarded: true</code> (with <code>forwardingScore</code> when positive) on a forwarded message, <code>type: "masked"</code> for a withheld business message, <code>revokedId</code> on a <code>message.revoked</code> event, <code>album</code> (album header ID and optional index) on a Baileys album photo or video, <code>hdCopyOf</code> on a Baileys HD copy (OpenWA 0.34.0 or later), and <code>adReferral</code> on a Baileys Click-to-WhatsApp ad message (OpenWA 0.38.0 or later).',
                     name: 'outputShapeNotice',
                     type: 'notice',
                     default: '',
@@ -155,7 +155,7 @@ class OpenWaTrigger {
                     const currentHash = (0, configHash_1.webhookConfigHash)({
                         url: webhookUrl,
                         events: rawEvents,
-                        secret: this.getNodeParameter('webhookSecret', ''),
+                        secret: (0, webhookSecret_1.normalizeWebhookSecret)(this.getNodeParameter('webhookSecret', '')) ?? '',
                         sessionId,
                         filters: this.getNodeParameter('filters', ''),
                     });
@@ -239,7 +239,6 @@ class OpenWaTrigger {
                     catch (error) {
                         throw new n8n_workflow_1.NodeOperationError(this.getNode(), error);
                     }
-                    const webhookSecret = this.getNodeParameter('webhookSecret', '');
                     if (events.length === 0) {
                         throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'At least one event must be selected');
                     }
@@ -248,17 +247,19 @@ class OpenWaTrigger {
                     }
                     // A short secret is rejected by the server's registration floor; failing
                     // here names the field instead of surfacing a raw 400 mid-activation.
-                    const secretProblem = (0, webhookSecret_1.webhookSecretProblem)(webhookSecret);
+                    const rawWebhookSecret = this.getNodeParameter('webhookSecret', '');
+                    const secretProblem = (0, webhookSecret_1.webhookSecretProblem)(rawWebhookSecret);
                     if (secretProblem) {
                         throw new n8n_workflow_1.NodeOperationError(this.getNode(), secretProblem);
                     }
+                    const normalizedSecret = (0, webhookSecret_1.normalizeWebhookSecret)(rawWebhookSecret) ?? '';
                     const body = {
                         url: webhookUrl,
                         events,
                     };
                     // Register the shared secret so OpenWA signs each delivery (HMAC-SHA256).
-                    if (webhookSecret) {
-                        body.secret = webhookSecret;
+                    if (normalizedSecret) {
+                        body.secret = normalizedSecret;
                     }
                     // Server-side filters, so a non-matching event is dropped at the gateway
                     // instead of waking a workflow that would only discard it. The field is
@@ -308,7 +309,9 @@ class OpenWaTrigger {
                         body,
                         json: true,
                     });
-                    const webhookId = response.id;
+                    const webhookId = response && typeof response === 'object'
+                        ? response.id
+                        : undefined;
                     if (!webhookId) {
                         throw new n8n_workflow_1.NodeApiError(this.getNode(), {
                             message: 'Webhook created but no ID returned in response',
@@ -324,7 +327,7 @@ class OpenWaTrigger {
                     webhookData.configHash = (0, configHash_1.webhookConfigHash)({
                         url: webhookUrl ?? '',
                         events,
-                        secret: webhookSecret,
+                        secret: normalizedSecret,
                         sessionId,
                         filters: this.getNodeParameter('filters', ''),
                     });
@@ -368,7 +371,7 @@ class OpenWaTrigger {
         const req = this.getRequestObject();
         // Verify the HMAC-SHA256 signature when a secret is configured. OpenWA signs
         // the raw request body and sends it as `X-OpenWA-Signature: sha256=<hex>`.
-        const webhookSecret = this.getNodeParameter('webhookSecret', '');
+        const webhookSecret = (0, webhookSecret_1.normalizeWebhookSecret)(this.getNodeParameter('webhookSecret', '')) ?? '';
         if (webhookSecret) {
             if (typeof req.readRawBody === 'function' && !req.rawBody) {
                 try {
@@ -405,8 +408,8 @@ class OpenWaTrigger {
             }
         }
         const body = req.body;
-        // Validate payload is an object
-        if (!body || typeof body !== 'object') {
+        // Validate payload is a non-array JSON object (arrays would skip dedup and mint executions).
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
             return {};
         }
         // Optional de-duplication, keyed on `idempotencyKey`: that value identifies the
@@ -434,11 +437,16 @@ class OpenWaTrigger {
                 // Key name kept from when the ring held delivery ids, so an upgrade does not
                 // strand the previous array in the workflow's stored static data.
                 const seen = staticData.recentDeliveryIds ?? [];
-                // A 16-character fingerprint rather than the key: n8n writes the whole ring
-                // back after every delivery, and 500 keys of 100-150 characters made that
-                // about 68 KB each time. The raw key is still matched, which is how entries
-                // stored by an earlier release look.
-                const fingerprint = (0, node_crypto_1.createHash)('sha256').update(rawKey).digest('base64url').slice(0, 16);
+                // A 16-character fingerprint scoped by (event, rawKey) rather than rawKey alone:
+                // OpenWA emits the same idempotencyKey for Note-to-Self message.sent and
+                // message.received deliveries, so scoping by event keeps both while still dropping
+                // retries and crash replays. The raw key is still matched for earlier releases.
+                const eventName = typeof envelope.event === 'string' && envelope.event ? envelope.event : '';
+                const dedupInput = eventName ? `${eventName}\0${rawKey}` : rawKey;
+                const fingerprint = (0, node_crypto_1.createHash)('sha256')
+                    .update(dedupInput)
+                    .digest('base64url')
+                    .slice(0, 16);
                 if (seen.includes(fingerprint) || seen.includes(rawKey)) {
                     this.logger.debug(`OpenWA Trigger: dropping duplicate delivery ${rawKey}`);
                     // Dropping means not running. Returning an empty item set instead would

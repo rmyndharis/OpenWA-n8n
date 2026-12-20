@@ -703,6 +703,8 @@ for (const [label, file, before, after] of [
   ['send template capabilities', 'src/modules/message/message.controller.ts', '@Capability(ApiKeyCapability.MESSAGES_SEND, ApiKeyCapability.TEMPLATES_READ)', '@Capability(ApiKeyCapability.MESSAGES_SEND)'],
   ['send idempotency key unique tuple', 'src/modules/message/entities/send-idempotency-key.entity.ts', "['sessionId', 'apiKeyId', 'idempotencyKey']", "['sessionId', 'idempotencyKey']"],
   ['send idempotency key apiKeyId column', 'src/modules/message/entities/send-idempotency-key.entity.ts', "@Column({ default: '' }) apiKeyId!: string;", ''],
+  ['send idempotency key apiKeyId @Column decorator', 'src/modules/message/entities/send-idempotency-key.entity.ts', "@Column({ default: '' }) apiKeyId!: string;", 'apiKeyId!: string;'],
+  ['send idempotency key apiKeyId non-nullable', 'src/modules/message/entities/send-idempotency-key.entity.ts', "@Column({ default: '' }) apiKeyId!: string;", "@Column({ default: '', nullable: true }) apiKeyId!: string;"],
   ['redrive sessionId min length', 'src/modules/webhook/dto/webhook.dto.ts', '@MinLength(1) @MaxLength(128) sessionId?: string;', '@MaxLength(128) sessionId?: string;'],
   ['redrive capability', 'src/modules/webhook/webhooks-list.controller.ts', '@Capability(ApiKeyCapability.WEBHOOKS_WRITE)', '@Capability(ApiKeyCapability.WEBHOOKS_READ)'],
   ['redrive 403 response', 'src/modules/webhook/webhooks-list.controller.ts', "@ApiResponse({ status: 403, description: 'forbidden' })", ''],

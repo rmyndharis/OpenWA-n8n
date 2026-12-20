@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 
-// What the de-duplication ring stores for a key: a short fingerprint, not the key.
-const fingerprint = (key) => createHash('sha256').update(key).digest('base64url').slice(0, 16);
+// What the de-duplication ring stores for a key: a short fingerprint scoped by event name.
+const fingerprint = (key, event = 'message.received') =>
+  createHash('sha256').update(event ? `${event}\0${key}` : key).digest('base64url').slice(0, 16);
 
 // Imports the compiled output, so run `npm run build` before this test.
 import * as triggerModule from '../dist/nodes/OpenWaTrigger/OpenWaTrigger.node.js';
@@ -340,4 +341,35 @@ test('dedup state is bounded to the 500 most recent ids', async () => {
   assert.equal(staticData.recentDeliveryIds.length, 500);
   assert.ok(staticData.recentDeliveryIds.includes(fingerprint('d1')));
   assert.ok(!staticData.recentDeliveryIds.includes('old-0'));
+});
+
+test('dedup enabled: distinct events sharing an idempotencyKey both run once, and replays of either drop', async () => {
+  const staticData = {};
+  const sent = { event: 'message.sent', idempotencyKey: 'self-msg-1', deliveryId: 'd1', data: { id: 'm1' } };
+  const received = {
+    event: 'message.received',
+    idempotencyKey: 'self-msg-1',
+    deliveryId: 'd2',
+    data: { id: 'm1' },
+  };
+  const firstSent = await deliver(makeCtx({ deduplicate: true, staticData, body: sent }).ctx);
+  assert.deepEqual(firstSent.workflowData[0][0].json, sent);
+  const firstReceived = await deliver(makeCtx({ deduplicate: true, staticData, body: received }).ctx);
+  assert.deepEqual(firstReceived.workflowData[0][0].json, received);
+  const replaySent = await deliver(
+    makeCtx({ deduplicate: true, staticData, body: { ...sent, deliveryId: 'd3' } }).ctx,
+  );
+  assert.equal(replaySent.workflowData, undefined);
+  const replayReceived = await deliver(
+    makeCtx({ deduplicate: true, staticData, body: { ...received, deliveryId: 'd4' } }).ctx,
+  );
+  assert.equal(replayReceived.workflowData, undefined);
+});
+
+test('array JSON bodies are refused without firing the workflow', async () => {
+  for (const body of [[], [{ event: 'message.received' }]]) {
+    const { ctx } = makeCtx({ body });
+    const result = await deliver(ctx);
+    assert.equal(result.workflowData, undefined);
+  }
 });

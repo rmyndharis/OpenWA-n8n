@@ -98,10 +98,34 @@ async function buildStatusRequest(operation, itemIndex) {
             if (backgroundColor) {
                 body.backgroundColor = backgroundColor;
             }
-            const font = this.getNodeParameter('statusFont', itemIndex, -1);
+            const rawFont = this.getNodeParameter('statusFont', itemIndex, -1);
             // -1 is the node's "leave to the server" sentinel; 0 is a real font index.
-            if (font >= 0) {
-                body.font = font;
+            // Reject booleans, arrays, objects, NaN, and non-integers instead of letting
+            // JavaScript's `>= 0` coercion turn "" or false into 0.
+            if (rawFont !== undefined && rawFont !== null && rawFont !== -1) {
+                if (typeof rawFont === 'string') {
+                    const trimmed = rawFont.trim();
+                    if (trimmed !== '' && trimmed !== '-1') {
+                        const parsed = Number(trimmed);
+                        if (!Number.isInteger(parsed) || parsed < -1) {
+                            throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Font must be an integer font ID or -1 for default', { itemIndex });
+                        }
+                        if (parsed >= 0) {
+                            body.font = parsed;
+                        }
+                    }
+                }
+                else if (typeof rawFont === 'number') {
+                    if (!Number.isInteger(rawFont) || rawFont < -1) {
+                        throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Font must be an integer font ID or -1 for default', { itemIndex });
+                    }
+                    if (rawFont >= 0) {
+                        body.font = rawFont;
+                    }
+                }
+                else {
+                    throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Font must be an integer font ID or -1 for default', { itemIndex });
+                }
             }
             const recipients = getRecipients(this, itemIndex);
             if (recipients) {

@@ -81,7 +81,14 @@ function currentSessionId(ctx: ILoadOptionsFunctions): string | null {
     return null;
   }
   const trimmed = sessionId.trim();
-  return trimmed ? encodeURIComponent(trimmed) : null;
+  if (!trimmed || trimmed === '.' || trimmed === '..') {
+    return null;
+  }
+  try {
+    return encodeURIComponent(trimmed);
+  } catch {
+    return null;
+  }
 }
 
 /**
