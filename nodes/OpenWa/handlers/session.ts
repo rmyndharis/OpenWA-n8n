@@ -2,7 +2,13 @@ import type { IDataObject, IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import { parseJsonParam } from '../../shared/jsonParam';
-import { assertFieldsResolved, LEAVE_UNCHANGED, toQueryParams, asText } from './params';
+import {
+  assertFieldsResolved,
+  assertResolved,
+  LEAVE_UNCHANGED,
+  toQueryParams,
+  asText,
+} from './params';
 import type { RequestSpec } from './types';
 
 /** Ceiling both proxy DTOs place on the URL (`@MaxLength(255)` on create and on PATCH). */
@@ -109,9 +115,18 @@ export async function buildSessionRequest(
       });
     }
     body.name = sessionName;
+    const rawConfig: unknown = this.getNodeParameter('sessionConfig', itemIndex, '');
+    assertResolved(
+      this,
+      rawConfig,
+      this.getNode().parameters.sessionConfig,
+      'Session config',
+      'For a session without one, leave the field empty.',
+      itemIndex,
+    );
     let parsedConfig: unknown;
     try {
-      parsedConfig = parseJsonParam(this.getNodeParameter('sessionConfig', itemIndex, ''));
+      parsedConfig = parseJsonParam(rawConfig);
     } catch {
       throw new NodeOperationError(this.getNode(), 'Session config must be valid JSON', {
         itemIndex,
@@ -140,8 +155,18 @@ export async function buildSessionRequest(
       body.config = parsedConfig;
     }
     // Omit rather than send '': the DTO validates it as a URL, so a blank value is
-    // a 400 while an absent key is the documented "no proxy".
-    const proxyUrl = asText(this.getNodeParameter('proxyUrl', itemIndex, ''), 'Proxy URL');
+    // a 400 while an absent key is the documented "no proxy". A proxy that was asked for
+    // and did not arrive would connect the session from the server's own address.
+    const rawProxyUrl: unknown = this.getNodeParameter('proxyUrl', itemIndex, '');
+    assertResolved(
+      this,
+      rawProxyUrl,
+      this.getNode().parameters.proxyUrl,
+      'Proxy URL',
+      'For a direct connection, leave the field empty.',
+      itemIndex,
+    );
+    const proxyUrl = asText(rawProxyUrl, 'Proxy URL');
     if (proxyUrl) {
       assertProxyUrl.call(this, proxyUrl, itemIndex);
       body.proxyUrl = proxyUrl;

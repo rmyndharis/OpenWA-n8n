@@ -12,6 +12,11 @@ const webhookSecret_1 = require("../shared/webhookSecret");
 const webhookEvents_1 = require("../shared/webhookEvents");
 const serverUrl_1 = require("../shared/serverUrl");
 const loadOptions_1 = require("../OpenWa/loadOptions");
+const params_1 = require("../OpenWa/handlers/params");
+/** Filters that were asked for and did not arrive would let every selected event through. */
+function assertFiltersResolved(ctx) {
+    (0, params_1.assertResolved)(ctx, ctx.getNodeParameter('filters', ''), ctx.getNode().parameters.filters, 'Filters', 'To receive every selected event, leave the field empty.');
+}
 class OpenWaTrigger {
     constructor() {
         this.description = {
@@ -118,11 +123,12 @@ class OpenWaTrigger {
                     const webhookUrl = this.getNodeWebhookUrl('default') ?? '';
                     const rawEvents = this.getNodeParameter('events');
                     const rawSecret = this.getNodeParameter('webhookSecret', '');
-                    // Before the hash comparison: a missing secret reads as a changed one there, and the
-                    // signed registration would be deleted for an activation that then fails.
+                    // Before the hash comparison: a missing secret or filter reads as a changed one
+                    // there, and the registration would be deleted for an activation that then fails.
                     if ((0, webhookSecret_1.isWebhookSecretMissing)(rawSecret, this.getNode().parameters.webhookSecret)) {
                         throw new n8n_workflow_1.NodeOperationError(this.getNode(), webhookSecret_1.WEBHOOK_SECRET_MISSING);
                     }
+                    assertFiltersResolved(this);
                     // Drop the stored registration from the server and forget it locally, so the
                     // caller can report absent and let n8n create a fresh one.
                     const discardRegistration = async () => {
@@ -274,6 +280,7 @@ class OpenWaTrigger {
                     // instead of waking a workflow that would only discard it. The field is
                     // `type: 'json'`, so an expression-driven value arrives already resolved as
                     // an object rather than as text; both shapes are accepted.
+                    assertFiltersResolved(this);
                     let parsedFilters;
                     try {
                         parsedFilters = (0, jsonParam_1.parseJsonParam)(this.getNodeParameter('filters', ''));

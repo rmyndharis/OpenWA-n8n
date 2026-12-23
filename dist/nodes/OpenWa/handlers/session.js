@@ -84,9 +84,11 @@ async function buildSessionRequest(operation, itemIndex) {
             });
         }
         body.name = sessionName;
+        const rawConfig = this.getNodeParameter('sessionConfig', itemIndex, '');
+        (0, params_1.assertResolved)(this, rawConfig, this.getNode().parameters.sessionConfig, 'Session config', 'For a session without one, leave the field empty.', itemIndex);
         let parsedConfig;
         try {
-            parsedConfig = (0, jsonParam_1.parseJsonParam)(this.getNodeParameter('sessionConfig', itemIndex, ''));
+            parsedConfig = (0, jsonParam_1.parseJsonParam)(rawConfig);
         }
         catch {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Session config must be valid JSON', {
@@ -106,8 +108,11 @@ async function buildSessionRequest(operation, itemIndex) {
             body.config = parsedConfig;
         }
         // Omit rather than send '': the DTO validates it as a URL, so a blank value is
-        // a 400 while an absent key is the documented "no proxy".
-        const proxyUrl = (0, params_1.asText)(this.getNodeParameter('proxyUrl', itemIndex, ''), 'Proxy URL');
+        // a 400 while an absent key is the documented "no proxy". A proxy that was asked for
+        // and did not arrive would connect the session from the server's own address.
+        const rawProxyUrl = this.getNodeParameter('proxyUrl', itemIndex, '');
+        (0, params_1.assertResolved)(this, rawProxyUrl, this.getNode().parameters.proxyUrl, 'Proxy URL', 'For a direct connection, leave the field empty.', itemIndex);
+        const proxyUrl = (0, params_1.asText)(rawProxyUrl, 'Proxy URL');
         if (proxyUrl) {
             assertProxyUrl.call(this, proxyUrl, itemIndex);
             body.proxyUrl = proxyUrl;

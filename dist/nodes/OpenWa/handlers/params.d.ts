@@ -82,6 +82,14 @@ export declare function textLength(text: string): number;
 export declare function assertStoredName(ctx: IExecuteFunctions, name: string, label: string, max: number, itemIndex: number): string;
 /** The remedy an update route offers for a field with no value. */
 export declare const LEAVE_UNCHANGED = "Remove it from the fields to leave it unchanged.";
+/** The remedy a create route offers for a field with no value. */
+export declare const LEAVE_UNSET = "Remove it from the fields to leave it unset.";
+/**
+ * Refuses an expression that found nothing where the field left empty means something
+ * else. A real null, such as an empty database column, still reads as empty, and so
+ * does a real '' from a whole-value block. `stored` is the raw parameter.
+ */
+export declare function assertResolved(ctx: Pick<IExecuteFunctions, 'getNode'>, value: unknown, stored: unknown, label: string, remedy: string, itemIndex?: number): void;
 /**
  * Refuses a collection field that was added but holds no value. A key appears in an
  * n8n collection only once its option is added, so undefined or null there comes from
@@ -89,8 +97,9 @@ export declare const LEAVE_UNCHANGED = "Remove it from the fields to leave it un
  * editor, which n8n stores as null. Dropping the key reported a change that never
  * happened as a success. `remedy` says what to do instead, which depends on the route:
  * leaving a field out keeps it on an update but clears it on a whole-record write.
+ * With `stored`, the raw collection, a template that rendered blank is refused too.
  */
-export declare function assertFieldsResolved(ctx: IExecuteFunctions, fields: IDataObject, labels: Record<string, string>, remedy: string, itemIndex: number): void;
+export declare function assertFieldsResolved(ctx: IExecuteFunctions, fields: IDataObject, labels: Record<string, string>, remedy: string, itemIndex: number, stored?: unknown): void;
 /**
  * Turns a `collection` parameter into a query object.
  *

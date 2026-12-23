@@ -741,6 +741,26 @@ for (const [label, storedSecret, resolved] of [
   });
 }
 
+for (const [label, storedFilters, resolved] of [
+  ['found nothing', '={{ $vars.filters }}', undefined],
+  ['rendered as blank', '={{ $env.A }}{{ $env.B }}', ' '],
+]) {
+  test(`activation refuses a filter expression that ${label} and leaves the filtered registration alone`, async () => {
+    const { ctx, calls, staticData } = makeCtx({ configHash: 'hash of the filtered registration' });
+    const read = ctx.getNodeParameter;
+    ctx.getNodeParameter = (name, fallback) => (name === 'filters' ? resolved : read(name, fallback));
+    ctx.getNode = () => ({ ...apiNode, parameters: { filters: storedFilters } });
+    for (const hook of ['checkExists', 'create']) {
+      await assert.rejects(
+        () => hooks()[hook].call(ctx),
+        /Filters resolved to nothing\. To receive every selected event, leave the field empty\./,
+      );
+    }
+    assert.equal(calls.length, 0);
+    assert.equal(staticData.webhookId, 'w1');
+  });
+}
+
 test('create: wraps a null 200 response as NodeApiError instead of TypeError', async () => {
   const { ctx } = makeCtx({
     webhookId: undefined,

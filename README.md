@@ -445,6 +445,8 @@ Expand a resource to see what it offers. Operations that exist on one engine onl
 
 **Failed items.** With **On Error** set to *Continue (using error output)*, a failed item reaches the error output with the input item's fields and an `error` that ends with the gateway's own reason, so an input field such as `message` is still there for a retry. With *Continue (regular output)* it stays on the main output as `error` plus that reason under `description`.
 
+**Expressions that find nothing.** Where leaving a field empty means something of its own, an expression that finds nothing fails the item instead of being read as empty: conditions of an automation rule, filters and secret of a webhook, the proxy and config of a new session, the variables of a template, the options of a poll vote, the emoji of a reaction, the start time of a call link. A `null`, such as an empty database column, still reads as empty, except for rule conditions and the webhook secret.
+
 **Response shapes.** **Send Product** returns `{id, timestamp}` and **Send Album** returns `{albumId, messages: [{messageId, timestamp}]}`, where every other send returns `{messageId, timestamp}`. The node passes the response through unchanged rather than normalising it, so the difference stays visible.
 
 ### Dropdowns
@@ -672,7 +674,7 @@ It is best-effort: n8n saves the record of seen events once per delivery, so del
 
 ### Registration and server changes
 
-The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessionId>`), so several active workflows can each run a Trigger on the same n8n instance without colliding on one shared path.
+The Trigger listens on a URL n8n builds from the workflow, `<n8n webhook URL>/<webhook ID>/openwa-<sessionId>`. The part before `openwa-<sessionId>` is different for every Trigger, so several active workflows can each run one on the same n8n instance and session without colliding. A reverse proxy or firewall rule has to allow that whole path.
 
 - When you change the session, events, filters or secret, or when the URL shape changes across a package upgrade, the server-side webhook is re-registered automatically on the next activation.
 - The Trigger also re-registers when the registration on the server no longer matches what the node created: deactivated, repointed at another URL, or subscribed to a different event set. `active`, `url` and `events` have been part of the webhook response since v0.4.0, so this needs nothing newer.

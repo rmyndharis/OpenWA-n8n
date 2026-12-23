@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.LEAVE_UNCHANGED = void 0;
+exports.LEAVE_UNSET = exports.LEAVE_UNCHANGED = void 0;
 exports.assertFiniteNumber = assertFiniteNumber;
 exports.asText = asText;
 exports.isOn = isOn;
@@ -14,6 +14,7 @@ exports.inviteCodeFrom = inviteCodeFrom;
 exports.requireText = requireText;
 exports.textLength = textLength;
 exports.assertStoredName = assertStoredName;
+exports.assertResolved = assertResolved;
 exports.assertFieldsResolved = assertFieldsResolved;
 exports.toQueryParams = toQueryParams;
 exports.assertListResolved = assertListResolved;
@@ -251,6 +252,24 @@ function assertStoredName(ctx, name, label, max, itemIndex) {
 }
 /** The remedy an update route offers for a field with no value. */
 exports.LEAVE_UNCHANGED = 'Remove it from the fields to leave it unchanged.';
+/** The remedy a create route offers for a field with no value. */
+exports.LEAVE_UNSET = 'Remove it from the fields to leave it unset.';
+/** Whether a field is a template expression whose missing values rendered to nothing but spaces. */
+function renderedBlank(value, stored) {
+    return typeof value === 'string' && !value.trim() && isTemplateExpression(stored);
+}
+/**
+ * Refuses an expression that found nothing where the field left empty means something
+ * else. A real null, such as an empty database column, still reads as empty, and so
+ * does a real '' from a whole-value block. `stored` is the raw parameter.
+ */
+function assertResolved(ctx, value, stored, label, remedy, itemIndex) {
+    if (value === undefined || renderedBlank(value, stored)) {
+        throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), `${label} resolved to nothing. ${remedy}`, {
+            itemIndex,
+        });
+    }
+}
 /**
  * Refuses a collection field that was added but holds no value. A key appears in an
  * n8n collection only once its option is added, so undefined or null there comes from
@@ -258,10 +277,12 @@ exports.LEAVE_UNCHANGED = 'Remove it from the fields to leave it unchanged.';
  * editor, which n8n stores as null. Dropping the key reported a change that never
  * happened as a success. `remedy` says what to do instead, which depends on the route:
  * leaving a field out keeps it on an update but clears it on a whole-record write.
+ * With `stored`, the raw collection, a template that rendered blank is refused too.
  */
-function assertFieldsResolved(ctx, fields, labels, remedy, itemIndex) {
+function assertFieldsResolved(ctx, fields, labels, remedy, itemIndex, stored) {
+    const raw = (stored ?? {});
     for (const [key, value] of Object.entries(fields)) {
-        if (value === undefined || value === null) {
+        if (value === undefined || value === null || renderedBlank(value, raw[key])) {
             throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), `${labels[key] ?? key} has no value. ${remedy}`, {
                 itemIndex,
             });
@@ -543,6 +564,7 @@ const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{1,255}$/;
  */
 function readIdempotencyKeyHeader(ctx, itemIndex) {
     const key = ctx.getNodeParameter('idempotencyKey', itemIndex, '');
+    assertResolved(ctx, key, ctx.getNode().parameters.idempotencyKey, 'Idempotency Key', 'To send without one, leave the field empty.', itemIndex);
     if (key === '') {
         return undefined;
     }

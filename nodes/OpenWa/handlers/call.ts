@@ -1,7 +1,7 @@
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
-import { toEpochMs } from './params';
+import { assertResolved, toEpochMs } from './params';
 import type { RequestSpec } from './types';
 
 /**
@@ -30,12 +30,18 @@ export async function buildCallRequest(
     }
     case 'createLink': {
       const raw = this.getNodeParameter('callLinkStartTime', itemIndex, '') as string;
+      assertResolved(
+        this,
+        raw,
+        this.getNode().parameters.callLinkStartTime,
+        'Start time',
+        'To start now, leave the field empty.',
+        itemIndex,
+      );
       // Both fields are required by the DTO. "Now" is the ordinary case, so a blank
       // picker means now rather than an omitted key, which would be a 400.
       const startTime =
-        raw === '' || raw === undefined || raw === null
-          ? Date.now()
-          : toEpochMs(this, raw, 'Start time', itemIndex);
+        raw === '' || raw === null ? Date.now() : toEpochMs(this, raw, 'Start time', itemIndex);
       if (!Number.isSafeInteger(startTime) || startTime < 1 || startTime > 8_640_000_000_000_000) {
         throw new NodeOperationError(
           this.getNode(),

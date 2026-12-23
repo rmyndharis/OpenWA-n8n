@@ -48,7 +48,7 @@ async function buildTemplateRequest(operation, itemIndex) {
         case 'update': {
             // Partial update — only the fields the user added are sent.
             const fields = this.getNodeParameter('templateUpdateFields', itemIndex, {});
-            (0, params_1.assertFieldsResolved)(this, fields, { body: 'Body', footer: 'Footer', header: 'Header', name: 'Name' }, params_1.LEAVE_UNCHANGED, itemIndex);
+            (0, params_1.assertFieldsResolved)(this, fields, { body: 'Body', footer: 'Footer', header: 'Header', name: 'Name' }, params_1.LEAVE_UNCHANGED, itemIndex, this.getNode().parameters.templateUpdateFields);
             const limits = {
                 name: MAX_NAME_LENGTH,
                 body: MAX_BODY_LENGTH,

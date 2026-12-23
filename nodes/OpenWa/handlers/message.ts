@@ -9,6 +9,7 @@ import {
   assertFieldsResolved,
   assertFiniteNumber,
   assertNotOpaque,
+  assertResolved,
   isFullJid,
   readIdempotencyKeyHeader,
   requireFullJid,
@@ -567,15 +568,19 @@ export async function buildMessageRequest(
   } else if (operation === 'react') {
     endpoint = `/api/sessions/${sessionId}/messages/react`;
     // An empty emoji removes the existing reaction — the field is intentionally sent.
+    const rawEmoji: unknown = this.getNodeParameter('emoji', itemIndex, '');
+    assertResolved(
+      this,
+      rawEmoji,
+      this.getNode().parameters.emoji,
+      'Emoji',
+      'To remove the reaction, leave the field empty.',
+      itemIndex,
+    );
     body = {
       chatId,
       messageId: requireText(this, 'messageId', 'Message ID', itemIndex),
-      emoji: assertNotOpaque(
-        this,
-        this.getNodeParameter('emoji', itemIndex, ''),
-        'Emoji',
-        itemIndex,
-      ) as string,
+      emoji: assertNotOpaque(this, rawEmoji, 'Emoji', itemIndex) as string,
     };
   } else if (operation === 'delete') {
     endpoint = `/api/sessions/${sessionId}/messages/delete`;
@@ -665,9 +670,19 @@ export async function buildMessageRequest(
     } else {
       body.templateName = templateName;
     }
+    // Without its variables the message goes out with the placeholders in it.
+    const rawVars: unknown = this.getNodeParameter('templateVars', itemIndex, '');
+    assertResolved(
+      this,
+      rawVars,
+      this.getNode().parameters.templateVars,
+      'Template variables',
+      'For a template without variables, leave the field empty.',
+      itemIndex,
+    );
     let parsedVars: unknown;
     try {
-      parsedVars = parseJsonParam(this.getNodeParameter('templateVars', itemIndex, ''));
+      parsedVars = parseJsonParam(rawVars);
     } catch {
       throw new NodeOperationError(this.getNode(), 'Template variables must be valid JSON', {
         itemIndex,
@@ -745,10 +760,16 @@ export async function buildMessageRequest(
     };
   } else if (operation === 'votePoll') {
     endpoint = `/api/sessions/${sessionId}/messages/vote-poll`;
-    const selections = toStringList(
-      this.getNodeParameter('pollVoteOptions', itemIndex, ''),
+    const rawSelections: unknown = this.getNodeParameter('pollVoteOptions', itemIndex, '');
+    assertResolved(
+      this,
+      rawSelections,
+      this.getNode().parameters.pollVoteOptions,
       'Selected Options',
+      'To clear the vote, leave the field empty.',
+      itemIndex,
     );
+    const selections = toStringList(rawSelections, 'Selected Options');
     if (selections.length > MAX_POLL_VOTE_OPTIONS) {
       throw new NodeOperationError(
         this.getNode(),

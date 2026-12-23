@@ -29,6 +29,18 @@ import {
 } from '../shared/webhookEvents';
 import { serverBaseUrl } from '../shared/serverUrl';
 import { getSessions } from '../OpenWa/loadOptions';
+import { assertResolved } from '../OpenWa/handlers/params';
+
+/** Filters that were asked for and did not arrive would let every selected event through. */
+function assertFiltersResolved(ctx: IHookFunctions): void {
+  assertResolved(
+    ctx,
+    ctx.getNodeParameter('filters', ''),
+    ctx.getNode().parameters.filters,
+    'Filters',
+    'To receive every selected event, leave the field empty.',
+  );
+}
 
 export class OpenWaTrigger implements INodeType {
   description: INodeTypeDescription = {
@@ -151,11 +163,12 @@ export class OpenWaTrigger implements INodeType {
         const webhookUrl = this.getNodeWebhookUrl('default') ?? '';
         const rawEvents = this.getNodeParameter('events');
         const rawSecret: unknown = this.getNodeParameter('webhookSecret', '');
-        // Before the hash comparison: a missing secret reads as a changed one there, and the
-        // signed registration would be deleted for an activation that then fails.
+        // Before the hash comparison: a missing secret or filter reads as a changed one
+        // there, and the registration would be deleted for an activation that then fails.
         if (isWebhookSecretMissing(rawSecret, this.getNode().parameters.webhookSecret)) {
           throw new NodeOperationError(this.getNode(), WEBHOOK_SECRET_MISSING);
         }
+        assertFiltersResolved(this);
 
         // Drop the stored registration from the server and forget it locally, so the
         // caller can report absent and let n8n create a fresh one.
@@ -320,6 +333,7 @@ export class OpenWaTrigger implements INodeType {
         // instead of waking a workflow that would only discard it. The field is
         // `type: 'json'`, so an expression-driven value arrives already resolved as
         // an object rather than as text; both shapes are accepted.
+        assertFiltersResolved(this);
         let parsedFilters: unknown;
         try {
           parsedFilters = parseJsonParam(this.getNodeParameter('filters', ''));

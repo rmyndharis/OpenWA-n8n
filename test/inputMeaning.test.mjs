@@ -568,3 +568,168 @@ test('Webhook Redrive names display labels when an optional ID resolves blank', 
     { nodeParameters: { redriveOptions: { webhookId: '={{ $json.missing }}' } } },
   );
 });
+
+// --- An expression that found nothing is not a field left empty on purpose ----------
+
+const BLOCK = '={{ $json.a }}';
+const TEMPLATE = '={{ $json.a }}{{ $json.b }}';
+const RULE = {
+  resource: 'automationRule',
+  operation: 'create',
+  ruleName: 'Away',
+  ruleReplyText: 'Closed',
+};
+const RULE_BODY = { name: 'Away', replyText: 'Closed' };
+const HOOK_BODY = { url: 'https://n8n.example/hook', events: ['message.received'] };
+
+for (const [label, param, params, refusal, sentWithoutIt] of [
+  [
+    'Automation Rule Create conditions',
+    'ruleConditions',
+    RULE,
+    /Conditions resolved to nothing\. To answer every regular chat, leave the field empty\./,
+    RULE_BODY,
+  ],
+  [
+    'Session Create config',
+    'sessionConfig',
+    { resource: 'session', operation: 'create', sessionName: 'shop' },
+    /Session config resolved to nothing\. For a session without one, leave the field empty\./,
+    { name: 'shop' },
+  ],
+  [
+    'Session Create proxy',
+    'proxyUrl',
+    { resource: 'session', operation: 'create', sessionName: 'shop' },
+    /Proxy URL resolved to nothing\. For a direct connection, leave the field empty\./,
+    { name: 'shop' },
+  ],
+  [
+    'Send Template variables',
+    'templateVars',
+    { resource: 'message', operation: 'sendTemplate', sendTemplateName: 'hello' },
+    /Template variables resolved to nothing\. For a template without variables, leave the field empty\./,
+    { chatId: '628123456789@c.us', templateName: 'hello' },
+  ],
+  [
+    'Vote Poll options',
+    'pollVoteOptions',
+    { resource: 'message', operation: 'votePoll', messageId: 'm1' },
+    /Selected Options resolved to nothing\. To clear the vote, leave the field empty\./,
+    { chatId: '628123456789@c.us', pollMessageId: 'm1', options: [] },
+  ],
+]) {
+  test(`${label}: an expression that found nothing is refused, an empty field is not`, async () => {
+    await refuses({ ...params, [param]: undefined }, refusal, {
+      nodeParameters: { [param]: BLOCK },
+    });
+    await refuses({ ...params, [param]: ' ' }, refusal, { nodeParameters: { [param]: TEMPLATE } });
+    for (const nodeParameters of [{}, { [param]: BLOCK }]) {
+      const { body } = await run({ ...params, [param]: '' }, { nodeParameters });
+      assert.deepEqual(body, sentWithoutIt);
+    }
+    // A real null is an empty database column, except where it would answer everybody.
+    const empty = { ...params, [param]: null };
+    if (param === 'ruleConditions') {
+      await refuses(empty, refusal);
+    } else {
+      assert.deepEqual((await run(empty)).body, sentWithoutIt);
+    }
+  });
+}
+
+test('React: an emoji expression that found nothing does not remove the reaction', async () => {
+  const react = { resource: 'message', operation: 'react', messageId: 'm1' };
+  const refusal = /Emoji resolved to nothing\. To remove the reaction, leave the field empty\./;
+  await refuses({ ...react, emoji: undefined }, refusal);
+  await refuses({ ...react, emoji: '' }, refusal, { nodeParameters: { emoji: TEMPLATE } });
+  assert.equal((await run({ ...react, emoji: '' })).body.emoji, '');
+});
+
+test('Call Create Link: a start time expression that found nothing does not start the call now', async () => {
+  const link = { resource: 'call', operation: 'createLink', callLinkType: 'video' };
+  const refusal = /Start time resolved to nothing\. To start now, leave the field empty\./;
+  await refuses({ ...link, callLinkStartTime: undefined }, refusal);
+  await refuses({ ...link, callLinkStartTime: '' }, refusal, {
+    nodeParameters: { callLinkStartTime: TEMPLATE },
+  });
+  for (const now of ['', null]) {
+    const { body } = await run({ ...link, callLinkStartTime: now });
+    assert.ok(Math.abs(Date.now() - body.startTime) < 5000);
+  }
+});
+
+test('a blank idempotency key from a template is refused instead of sending without one', async () => {
+  const send = { resource: 'message', operation: 'sendText', message: 'hi', idempotencyKey: '' };
+  await refuses(
+    send,
+    /Idempotency Key resolved to nothing\. To send without one, leave the field empty\./,
+    { nodeParameters: { idempotencyKey: TEMPLATE } },
+  );
+  assert.equal((await run(send)).headers?.['Idempotency-Key'], undefined);
+});
+
+for (const missing of [undefined, null]) {
+  test(`Create refuses an added option whose value is ${missing}`, async () => {
+    for (const [key, name] of [
+      ['cooldownSeconds', 'Cooldown \\(Seconds\\)'],
+      ['enabled', 'Enabled'],
+    ]) {
+      await refuses(
+        { ...RULE, ruleFields: { [key]: missing } },
+        new RegExp(`${name} has no value\\. Remove it from the fields to leave it unset\\.`),
+      );
+    }
+    await refuses(
+      webhookCreate({ webhookCreateFields: { retryCount: missing } }),
+      /Retry Count has no value\. Remove it from the fields to leave it unset\./,
+    );
+  });
+}
+
+for (const [key, name] of [
+  ['filters', 'Filters'],
+  ['headers', 'Headers'],
+]) {
+  test(`Webhook Create refuses ${key} from an expression that found nothing`, async () => {
+    await refuses(
+      webhookCreate({ webhookCreateFields: { [key]: undefined } }),
+      new RegExp(`${name} has no value\\. Remove it from the fields to leave it unset\\.`),
+    );
+    await refuses(
+      webhookCreate({ webhookCreateFields: { [key]: ' ' } }),
+      new RegExp(`${name} has no value\\.`),
+      { nodeParameters: { webhookCreateFields: { [key]: TEMPLATE } } },
+    );
+    for (const none of [null, '', '  ']) {
+      const { body } = await run(webhookCreate({ webhookCreateFields: { [key]: none } }));
+      assert.deepEqual(body, HOOK_BODY);
+    }
+  });
+
+  test(`Webhook Update refuses ${key} from a template that rendered blank beside another change`, async () => {
+    await refuses(
+      {
+        resource: 'webhook',
+        operation: 'update',
+        webhookId: 'w1',
+        updateFields: { active: true, [key]: ' ' },
+      },
+      new RegExp(`${name} \\(JSON\\) has no value\\. Remove it from the fields to leave it unchanged\\.`),
+      { nodeParameters: { updateFields: { active: true, [key]: TEMPLATE } } },
+    );
+  });
+}
+
+test('Automation Rule Update refuses conditions from a template that rendered blank', async () => {
+  await refuses(
+    {
+      resource: 'automationRule',
+      operation: 'update',
+      ruleId: 'r1',
+      ruleUpdateFields: { enabled: true, conditions: ' ' },
+    },
+    /Conditions has no value\. Remove it from the fields to leave it unchanged\./,
+    { nodeParameters: { ruleUpdateFields: { enabled: true, conditions: TEMPLATE } } },
+  );
+});

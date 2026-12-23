@@ -96,6 +96,7 @@ export async function buildTemplateRequest(
         { body: 'Body', footer: 'Footer', header: 'Header', name: 'Name' },
         LEAVE_UNCHANGED,
         itemIndex,
+        this.getNode().parameters.templateUpdateFields,
       );
       const limits: Record<string, number> = {
         name: MAX_NAME_LENGTH,

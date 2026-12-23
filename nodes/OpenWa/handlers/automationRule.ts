@@ -4,7 +4,9 @@ import { parseJsonParam } from '../../shared/jsonParam';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import {
   assertFieldsResolved,
+  assertResolved,
   LEAVE_UNCHANGED,
+  LEAVE_UNSET,
   assertStoredName,
   optionalNonBlank,
   requireText,
@@ -63,11 +65,18 @@ export async function buildAutomationRuleRequest(
       ),
       replyText: requireText(this, 'ruleReplyText', 'Reply text', itemIndex, MAX_REPLY_TEXT_LENGTH),
     };
-    const conditions = parseConditions(
+    // A rule without conditions answers everybody, so conditions that were asked for and
+    // did not arrive stop here. Null too, as on Update.
+    const rawConditions: unknown = this.getNodeParameter('ruleConditions', itemIndex, '');
+    assertResolved(
       this,
-      this.getNodeParameter('ruleConditions', itemIndex, ''),
+      rawConditions ?? undefined,
+      this.getNode().parameters.ruleConditions,
+      'Conditions',
+      'To answer every regular chat, leave the field empty.',
       itemIndex,
     );
+    const conditions = parseConditions(this, rawConditions, itemIndex);
     if (conditions !== undefined) {
       body.conditions = conditions;
     }
@@ -76,6 +85,13 @@ export async function buildAutomationRuleRequest(
       cooldownSeconds?: number;
       enabled?: boolean;
     };
+    assertFieldsResolved(
+      this,
+      fields as IDataObject,
+      { cooldownSeconds: 'Cooldown (Seconds)', enabled: 'Enabled' },
+      LEAVE_UNSET,
+      itemIndex,
+    );
     if (fields.cooldownSeconds !== undefined) {
       body.cooldownSeconds = fields.cooldownSeconds;
     }
@@ -116,6 +132,7 @@ export async function buildAutomationRuleRequest(
         },
         LEAVE_UNCHANGED,
         itemIndex,
+        this.getNode().parameters.ruleUpdateFields,
       );
       const body: Record<string, unknown> = {};
       const name = optionalNonBlank(this, fields.name, 'Name', itemIndex, MAX_RULE_NAME_LENGTH);

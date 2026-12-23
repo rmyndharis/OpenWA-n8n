@@ -449,10 +449,12 @@ async function buildMessageRequest(operation, itemIndex) {
     else if (operation === 'react') {
         endpoint = `/api/sessions/${sessionId}/messages/react`;
         // An empty emoji removes the existing reaction — the field is intentionally sent.
+        const rawEmoji = this.getNodeParameter('emoji', itemIndex, '');
+        (0, params_1.assertResolved)(this, rawEmoji, this.getNode().parameters.emoji, 'Emoji', 'To remove the reaction, leave the field empty.', itemIndex);
         body = {
             chatId,
             messageId: (0, params_1.requireText)(this, 'messageId', 'Message ID', itemIndex),
-            emoji: (0, params_1.assertNotOpaque)(this, this.getNodeParameter('emoji', itemIndex, ''), 'Emoji', itemIndex),
+            emoji: (0, params_1.assertNotOpaque)(this, rawEmoji, 'Emoji', itemIndex),
         };
     }
     else if (operation === 'delete') {
@@ -515,9 +517,12 @@ async function buildMessageRequest(operation, itemIndex) {
         else {
             body.templateName = templateName;
         }
+        // Without its variables the message goes out with the placeholders in it.
+        const rawVars = this.getNodeParameter('templateVars', itemIndex, '');
+        (0, params_1.assertResolved)(this, rawVars, this.getNode().parameters.templateVars, 'Template variables', 'For a template without variables, leave the field empty.', itemIndex);
         let parsedVars;
         try {
-            parsedVars = (0, jsonParam_1.parseJsonParam)(this.getNodeParameter('templateVars', itemIndex, ''));
+            parsedVars = (0, jsonParam_1.parseJsonParam)(rawVars);
         }
         catch {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Template variables must be valid JSON', {
@@ -588,7 +593,9 @@ async function buildMessageRequest(operation, itemIndex) {
     }
     else if (operation === 'votePoll') {
         endpoint = `/api/sessions/${sessionId}/messages/vote-poll`;
-        const selections = (0, params_1.toStringList)(this.getNodeParameter('pollVoteOptions', itemIndex, ''), 'Selected Options');
+        const rawSelections = this.getNodeParameter('pollVoteOptions', itemIndex, '');
+        (0, params_1.assertResolved)(this, rawSelections, this.getNode().parameters.pollVoteOptions, 'Selected Options', 'To clear the vote, leave the field empty.', itemIndex);
+        const selections = (0, params_1.toStringList)(rawSelections, 'Selected Options');
         if (selections.length > MAX_POLL_VOTE_OPTIONS) {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), `A vote can select at most ${MAX_POLL_VOTE_OPTIONS} options (got ${selections.length})`, { itemIndex });
         }

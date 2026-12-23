@@ -37,12 +37,17 @@ async function buildAutomationRuleRequest(operation, itemIndex) {
             name: (0, params_1.assertStoredName)(this, (0, params_1.requireText)(this, 'ruleName', 'Name', itemIndex, MAX_RULE_NAME_LENGTH), 'Name', MAX_RULE_NAME_LENGTH, itemIndex),
             replyText: (0, params_1.requireText)(this, 'ruleReplyText', 'Reply text', itemIndex, MAX_REPLY_TEXT_LENGTH),
         };
-        const conditions = parseConditions(this, this.getNodeParameter('ruleConditions', itemIndex, ''), itemIndex);
+        // A rule without conditions answers everybody, so conditions that were asked for and
+        // did not arrive stop here. Null too, as on Update.
+        const rawConditions = this.getNodeParameter('ruleConditions', itemIndex, '');
+        (0, params_1.assertResolved)(this, rawConditions ?? undefined, this.getNode().parameters.ruleConditions, 'Conditions', 'To answer every regular chat, leave the field empty.', itemIndex);
+        const conditions = parseConditions(this, rawConditions, itemIndex);
         if (conditions !== undefined) {
             body.conditions = conditions;
         }
         // Both carry server-side defaults, so they are only sent when the user set them.
         const fields = this.getNodeParameter('ruleFields', itemIndex, {});
+        (0, params_1.assertFieldsResolved)(this, fields, { cooldownSeconds: 'Cooldown (Seconds)', enabled: 'Enabled' }, params_1.LEAVE_UNSET, itemIndex);
         if (fields.cooldownSeconds !== undefined) {
             body.cooldownSeconds = fields.cooldownSeconds;
         }
@@ -69,7 +74,7 @@ async function buildAutomationRuleRequest(operation, itemIndex) {
                 enabled: 'Enabled',
                 name: 'Name',
                 replyText: 'Reply Text',
-            }, params_1.LEAVE_UNCHANGED, itemIndex);
+            }, params_1.LEAVE_UNCHANGED, itemIndex, this.getNode().parameters.ruleUpdateFields);
             const body = {};
             const name = (0, params_1.optionalNonBlank)(this, fields.name, 'Name', itemIndex, MAX_RULE_NAME_LENGTH);
             if (name !== undefined) {
