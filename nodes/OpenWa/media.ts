@@ -39,7 +39,8 @@ export async function resolveMediaSource(
       base64: binaryData.toString('base64'),
       mimetype: /^(?:(?:application|binary)\/octet-stream)?$/i.test(binary.mimeType ?? '')
         ? binaryFallbackMime
-        : binary.mimeType,
+        : // n8n names an Opus voice note after its codec; WhatsApp knows the file by its container.
+          binary.mimeType.replace(/^audio\/opus$/i, 'audio/ogg; codecs=opus'),
     };
   }
   if (source === 'url') {

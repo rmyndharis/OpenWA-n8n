@@ -6235,6 +6235,17 @@ for (const [resource, operation, prefix, extra, expected, nested] of TYPED_BY_OP
   }
 }
 
+// n8n reads the bytes of a voice note saved with Get Media and calls it audio/opus.
+for (const extra of [{}, { sendAsVoiceNote: true }]) {
+  test(`message/sendAudio ${JSON.stringify(extra)} sends an item typed audio/opus as Ogg Opus`, async () => {
+    const { ctx } = await run(
+      { resource: 'message', operation: 'sendAudio', sessionId: 'abc-123', chatId: '1@c.us', audioSource: 'binary', audioBinaryProperty: 'data', ...extra },
+      { binary: { mimeType: 'audio/opus' } },
+    );
+    assert.equal(singleCall(ctx).options.body.mimetype, 'audio/ogg; codecs=opus');
+  });
+}
+
 for (const operation of ['create', 'update']) {
   for (const [name, reason] of [['n8', /at least 3 characters/], ['x'.repeat(101), /cannot exceed 100 characters/]]) {
     test(`apiKey/${operation} refuses a name of ${name.length} characters by name`, async () => {

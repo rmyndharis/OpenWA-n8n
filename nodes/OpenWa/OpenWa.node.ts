@@ -854,7 +854,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button; 0.34.0 or later for Send Album), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on older servers): use an expression with a distinct key for each intended message, and reuse it with the same API key only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already sent: before turning it on, set a key such as <code>{{ $execution.id }}-{{ $nodeId }}-{{ $runIndex }}-{{ $itemIndex }}</code>.',
+          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button; 0.34.0 or later for Send Album), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on older servers): use an expression with a distinct key for each intended message, and reuse it with the same API key only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already sent: before turning it on, set one key per item (the README has an expression for it).',
       },
       {
         displayName: 'Message',
@@ -951,7 +951,7 @@ export class OpenWa implements INodeType {
         required: true,
         displayOptions: { show: { resource: ['message'], operation: ['sendAlbum'] } },
         description:
-          'Array of 2 to 30 photo objects in send order. Provide each photo as an http or https "url" or as a "base64" field with an image/* "mimetype", plus optional "filename" (max 255 characters) and "caption" (max 1024 characters). Quoted messages and mentions are not supported on album photos.',
+          'Array of 2 to 30 photo objects in send order. Provide each photo as an http or https link (the README has a sample) or as a "base64" field with an image/* "mimetype", plus optional "filename" (max 255 characters) and "caption" (max 1024 characters). Quoted messages and mentions are not supported on album photos.',
       },
       {
         displayName:
@@ -1575,7 +1575,7 @@ export class OpenWa implements INodeType {
         required: true,
         displayOptions: { show: { resource: ['message'], operation: ['sendBulk'] } },
         description:
-          'Array of up to 100 items. Text item: { "chatId": "628...@c.us", "type": "text", "content": { "text": "hi" } }. Media item: same shape with "type" set to image/video/audio/document and the media nested under that key in "content" — provide it as a "url" or a "base64" field (base64 also needs "mimetype"), plus an optional "caption". No binary source in bulk. Items that are exactly alike (same chat ID, type, content, and variables) are collapsed by the server, keeping the first, so the batch total it reports back can be lower than the number of items sent. On OpenWA 0.36.0 or later, spellings of one chat ID that differ in letter case, a :device or .0 suffix, or the hosted form also count as the same, and Get Batch Status reports the normalized ID. Each item can also carry "variables" (an object of string values substituted into matching placeholders in the content) and, inside "content", "mentions" (a list of WhatsApp IDs: @c.us with the country code, or @lid). A document can set "filename", and an audio item "ptt": true to send a voice note.',
+          'Array of up to 100 items. Text item: { "chatId": "628...@c.us", "type": "text", "content": { "text": "hi" } }. Media item: same shape with "type" set to image/video/audio/document and the media nested under that key in "content" — provide it as a link (the README has a sample) or a "base64" field (base64 also needs "mimetype"), plus an optional "caption". No binary source in bulk. Items that are exactly alike (same chat ID, type, content, and variables) are collapsed by the server, keeping the first, so the batch total it reports back can be lower than the number of items sent. On OpenWA 0.36.0 or later, spellings of one chat ID that differ in letter case, a :device or .0 suffix, or the hosted form also count as the same, and Get Batch Status reports the normalized ID. Each item can also carry "variables" (an object of string values substituted into matching placeholders in the content) and, inside "content", "mentions" (a list of WhatsApp IDs: @c.us with the country code, or @lid). A document can set "filename", and an audio item "ptt": true to send a voice note.',
       },
       {
         displayName: 'Batch ID',
@@ -2227,7 +2227,7 @@ export class OpenWa implements INodeType {
           show: { resource: ['group'], operation: ['create'] },
         },
         description:
-          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same group creation with the same key within 24 hours returns the first result without creating the group again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended group, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain creation returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already created: before turning it on, set a key such as <code>{{ $execution.id }}-{{ $nodeId }}-{{ $runIndex }}-{{ $itemIndex }}</code>.',
+          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same group creation with the same key within 24 hours returns the first result without creating the group again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended group, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain creation returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already created: before turning it on, set one key per item (the README has an expression for it).',
       },
       {
         displayName: 'Invite Code',
@@ -3433,7 +3433,7 @@ export class OpenWa implements INodeType {
           },
         },
         description:
-          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same status post with the same key within 24 hours returns the first result without posting again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended status post, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain post returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already posted: before turning it on, set a key such as <code>{{ $execution.id }}-{{ $nodeId }}-{{ $runIndex }}-{{ $itemIndex }}</code>.',
+          'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same status post with the same key within 24 hours returns the first result without posting again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended status post, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain post returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already posted: before turning it on, set one key per item (the README has an expression for it).',
       },
       {
         displayName: 'Image Source',
