@@ -6,6 +6,7 @@ import {
   assertFieldsResolved,
   assertResolved,
   LEAVE_UNCHANGED,
+  readLinkPreview,
   toQueryParams,
   asText,
 } from './params';
@@ -16,16 +17,6 @@ const MAX_PROXY_URL_LENGTH = 255;
 
 /** Ceiling `IsRecognisedSessionConfig` places on `Buffer.byteLength(JSON.stringify(config))`. */
 const MAX_SESSION_CONFIG_BYTES = 16 * 1024;
-
-/**
- * The three states of the `linkPreview` session key as the Link Preview field spells them. The
- * server reads `null` as "back to the engine default", which a boolean cannot express.
- */
-const LINK_PREVIEW_STATES = new Map<string, boolean | null>([
-  ['yes', true],
-  ['no', false],
-  ['default', null],
-]);
 
 /**
  * The `quietHours` session key the Quiet Hours group describes: a window, `false` for none, or
@@ -301,20 +292,7 @@ export async function buildSessionRequest(
         body.autoRejectCalls = fields.autoRejectCalls;
       }
       if (fields.linkPreview !== undefined) {
-        // An expression may hand over a real boolean. Any other value must be one of the three
-        // options, because reading an unknown one as Engine Default would clear the setting.
-        const state =
-          typeof fields.linkPreview === 'boolean'
-            ? fields.linkPreview
-            : LINK_PREVIEW_STATES.get(asText(fields.linkPreview, 'Link Preview'));
-        if (state === undefined) {
-          throw new NodeOperationError(
-            this.getNode(),
-            'Link Preview must be Engine Default, Generate a Preview or No Preview',
-            { itemIndex },
-          );
-        }
-        body.linkPreview = state;
+        body.linkPreview = readLinkPreview(this, fields.linkPreview, itemIndex);
       }
       if (fields.maxReconnectAttempts !== undefined) {
         // -1 is the node's "back to unlimited" sentinel; the server spells that null,

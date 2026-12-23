@@ -28,7 +28,7 @@ export const WEBHOOK_EVENT_OPTIONS: INodeProperties['options'] = [
     name: 'Call Missed',
     value: 'call.missed',
     description:
-      'Triggers when an incoming call goes unanswered. Baileys only — whatsapp-web.js sees the ring but never its outcome.',
+      'Triggers when an incoming call rings until WhatsApp gives up. A caller who hangs up first produces no outcome event: start from Call Received and wait for one of the three outcomes. Baileys only: whatsapp-web.js sees the ring but never its outcome.',
   },
   {
     name: 'Call Received',

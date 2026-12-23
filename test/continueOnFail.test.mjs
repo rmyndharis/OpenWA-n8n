@@ -14,7 +14,8 @@ const { OpenWa } = nodeModule;
 // Why the key set matters: n8n sends an item to the error output only when its json holds
 // nothing beyond error and message, and then merges the input item underneath, so a stray
 // `message` or `item.error` key either loses that routing or overwrites the input's own
-// columns. Regular output keeps { error, description }, the shape saved workflows read.
+// columns. Regular output keeps { error, description }, the shape saved workflows read, and
+// adds what the gateway puts beside its reason, such as code and retryAfterSeconds.
 
 const params = {
   resource: 'message',
@@ -274,6 +275,7 @@ for (const [label, itemParams, serverError] of [
 ]) {
   test(`${label} throws NodeApiError and surfaces explanation under continueOnFail`, async () => {
     const expectedMessage = serverError.data.message;
+    const { statusCode: _status, error: _error, message: _message, ...added } = serverError.data;
     const makeServerCtx = ({ continueOnFail, onError } = {}) => ({
       getTimezone: () => 'UTC',
       getInputData: () => [{ json: {} }],
@@ -311,14 +313,83 @@ for (const [label, itemParams, serverError] of [
     const [regular] = await new OpenWa().execute.call(
       makeServerCtx({ continueOnFail: true, onError: 'continueRegularOutput' }),
     );
-    assert.deepEqual(sorted(regular[0].json), ['description', 'error']);
-    assert.equal(regular[0].json.error, thrown.message);
-    assert.equal(regular[0].json.description, expectedMessage);
+    assert.deepEqual(regular[0].json, {
+      ...added,
+      error: thrown.message,
+      description: expectedMessage,
+    });
 
     const [errorOut] = await new OpenWa().execute.call(
       makeServerCtx({ continueOnFail: true, onError: 'continueErrorOutput' }),
     );
     assert.deepEqual(sorted(errorOut[0].json), ['error']);
-    assert.equal(errorOut[0].json.error, `${thrown.message}: ${expectedMessage}`);
+    const listed = Object.entries(added).map(([key, value]) => `${key}: ${value}`);
+    assert.equal(
+      errorOut[0].json.error,
+      `${thrown.message}: ${expectedMessage}${listed.length ? ` (${listed.join(', ')})` : ''}`,
+    );
   });
 }
+
+// What the gateway adds to its error body is what a workflow acts on: how long to wait, which photos went out.
+const PACED = {
+  statusCode: 429,
+  error: 'Too Many Requests',
+  message: 'Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)',
+  code: 'SEND_PACING_LIMITED',
+  reason: 'quiet_hours',
+  retryAfterSeconds: 32400,
+};
+const HALF_ALBUM = {
+  statusCode: 409,
+  error: 'Conflict',
+  message: 'The album failed at photo 2 of 3',
+  code: 'ALBUM_PARTIALLY_SENT',
+  albumId: 'A1',
+  sent: [{ index: 0, messageId: 'M1' }],
+};
+for (const [label, body, added, asText] of [
+  [
+    'a paced send',
+    PACED,
+    { code: 'SEND_PACING_LIMITED', reason: 'quiet_hours', retryAfterSeconds: 32400 },
+    '(code: SEND_PACING_LIMITED, reason: quiet_hours, retryAfterSeconds: 32400)',
+  ],
+  [
+    'an album sent in part',
+    HALF_ALBUM,
+    { code: 'ALBUM_PARTIALLY_SENT', albumId: 'A1', sent: [{ index: 0, messageId: 'M1' }] },
+    '(code: ALBUM_PARTIALLY_SENT, albumId: A1, sent: [{"index":0,"messageId":"M1"}])',
+  ],
+]) {
+  for (const wrapped of [false, true]) {
+    test(`${label} keeps what the gateway adds to its reason (${wrapped ? 'wrapped by n8n' : 'as thrown'})`, async () => {
+      const failing = (onError) => {
+        const ctx = makeCtx({ onError });
+        ctx.helpers.httpRequestWithAuthentication = async () => {
+          const error = Object.assign(new Error(`Request failed with status code ${body.statusCode}`), {
+            response: { status: body.statusCode, data: { ...body } },
+          });
+          throw wrapped ? new NodeApiError(ctx.getNode(), error) : error;
+        };
+        return new OpenWa().execute.call(ctx);
+      };
+      const [[regular]] = await failing('continueRegularOutput');
+      const { error, ...rest } = regular.json;
+      assert.deepEqual(rest, { ...added, description: body.message });
+      const [[errorOutput]] = await failing('continueErrorOutput');
+      assert.deepEqual(errorOutput.json, { error: `${error}: ${body.message} ${asText}` });
+    });
+  }
+}
+
+test('a refusal that is not in the gateway shape adds nothing to the item', async () => {
+  for (const data of [{ success: false, errors: [{ code: 1033 }] }, '<html>502</html>', [1, 2]]) {
+    const ctx = makeCtx({ onError: 'continueRegularOutput' });
+    ctx.helpers.httpRequestWithAuthentication = async () => {
+      throw Object.assign(new Error('Request failed with status code 502'), { response: { status: 502, data } });
+    };
+    const [[item]] = await new OpenWa().execute.call(ctx);
+    assert.ok(Object.keys(item.json).every((key) => ['error', 'description'].includes(key)), JSON.stringify(item.json));
+  }
+});

@@ -121,12 +121,14 @@ const STICKER_MEDIA = {
  * costs a blocking fetch of the first URL in the message before the send goes out.
  */
 function applyLinkPreview(body, itemIndex) {
-    const choice = this.getNodeParameter('linkPreview', itemIndex, 'default');
-    if (choice === 'yes') {
-        body.linkPreview = true;
+    const value = this.getNodeParameter('linkPreview', itemIndex, 'default');
+    // A blank cell or a missing column keeps the engine's default, as it always has.
+    if (value === undefined || value === null || value === '') {
+        return;
     }
-    else if (choice === 'no') {
-        body.linkPreview = false;
+    const choice = (0, params_1.readLinkPreview)(this, value, itemIndex);
+    if (choice !== null) {
+        body.linkPreview = choice;
     }
 }
 /**
@@ -359,9 +361,7 @@ async function buildMessageRequest(operation, itemIndex) {
         if (caption) {
             body.caption = caption;
         }
-        // OpenWA rejects base64 without a mimetype; fall back to the server's own
-        // default if the binary item somehow carries no MIME type.
-        Object.assign(body, await media_1.resolveMediaSource.call(this, itemIndex, IMAGE_MEDIA, 'application/octet-stream'));
+        Object.assign(body, await media_1.resolveMediaSource.call(this, itemIndex, IMAGE_MEDIA, 'image/jpeg'));
     }
     else if (operation === 'sendAlbum') {
         if (/@(?:newsletter|broadcast)$/i.test(chatId)) {
@@ -430,11 +430,11 @@ async function buildMessageRequest(operation, itemIndex) {
     else if (operation === 'sendAudio') {
         endpoint = `/api/sessions/${sessionId}/messages/send-audio`;
         body = { chatId };
-        // Fall back to the voice-note format if the binary item carries no MIME type.
-        Object.assign(body, await media_1.resolveMediaSource.call(this, itemIndex, AUDIO_MEDIA, 'audio/ogg; codecs=opus'));
         // Deliver as a true WhatsApp voice note (PTT). Only attach `ptt` when enabled so
         // plain-audio sends stay backward-compatible; the field requires server >= v0.7.17.
-        if ((0, params_1.isOn)(this.getNodeParameter('sendAsVoiceNote', itemIndex, false))) {
+        const asVoiceNote = (0, params_1.isOn)(this.getNodeParameter('sendAsVoiceNote', itemIndex, false));
+        Object.assign(body, await media_1.resolveMediaSource.call(this, itemIndex, AUDIO_MEDIA, asVoiceNote ? 'audio/ogg; codecs=opus' : 'audio/mpeg'));
+        if (asVoiceNote) {
             body.ptt = true;
         }
     }
@@ -476,12 +476,11 @@ async function buildMessageRequest(operation, itemIndex) {
         if (caption) {
             body.caption = caption;
         }
-        Object.assign(body, await media_1.resolveMediaSource.call(this, itemIndex, VIDEO_MEDIA, 'application/octet-stream'));
+        Object.assign(body, await media_1.resolveMediaSource.call(this, itemIndex, VIDEO_MEDIA, 'video/mp4'));
     }
     else if (operation === 'sendSticker') {
         endpoint = `/api/sessions/${sessionId}/messages/send-sticker`;
         body = { chatId };
-        // Stickers must be WebP; fall back to that if the binary item carries no MIME type.
         Object.assign(body, await media_1.resolveMediaSource.call(this, itemIndex, STICKER_MEDIA, 'image/webp'));
     }
     else if (operation === 'sendPoll') {

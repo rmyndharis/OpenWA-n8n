@@ -4,6 +4,7 @@ exports.LEAVE_UNSET = exports.LEAVE_UNCHANGED = void 0;
 exports.assertFiniteNumber = assertFiniteNumber;
 exports.asText = asText;
 exports.isOn = isOn;
+exports.readLinkPreview = readLinkPreview;
 exports.isExpression = isExpression;
 exports.isTemplateExpression = isTemplateExpression;
 exports.assertKeepsPlaceholders = assertKeepsPlaceholders;
@@ -119,6 +120,26 @@ function isOn(value) {
         return !['', 'false', '0', 'no', 'off'].includes(value.trim().toLowerCase());
     }
     return Boolean(value);
+}
+/**
+ * Link Preview as the server takes it: true, false, or null for the engine's default,
+ * which a boolean cannot express. An expression may hand over a boolean, or its text.
+ * Any other value is refused: read as Engine Default it would build the card the user
+ * switched off, or clear the session's setting.
+ */
+function readLinkPreview(ctx, value, itemIndex) {
+    switch (asText(value, 'Link Preview').toLowerCase()) {
+        case 'yes':
+        case 'true':
+            return true;
+        case 'no':
+        case 'false':
+            return false;
+        case 'default':
+            return null;
+        default:
+            throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), 'Link Preview must be Engine Default, Generate a Preview or No Preview', { itemIndex });
+    }
 }
 /**
  * Whether a raw, unresolved node parameter is an expression: n8n stores one as a

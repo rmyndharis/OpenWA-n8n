@@ -100,7 +100,7 @@ const DATE_FIELDS = [
   ['message list since', (v) => list({ since: v })],
   [
     'api key expiry',
-    (v) => ({ resource: 'apiKey', operation: 'create', keyName: 'k', keyFields: { expiresAt: v } }),
+    (v) => ({ resource: 'apiKey', operation: 'create', keyName: 'key', keyFields: { expiresAt: v } }),
   ],
 ];
 for (const [label, build] of DATE_FIELDS) {
@@ -284,14 +284,16 @@ for (const [label, base, prefix] of PICTURE) {
     const params = { ...base, [`${prefix}Source`]: 'binary', [`${prefix}BinaryProperty`]: 'data' };
     await refuses(
       params,
-      /Picture must be an image, but its MIME type is "application\/octet-stream"/,
+      /Picture must be an image, but its MIME type is "application\/pdf"/,
       {
-        binary: { mimeType: 'application/octet-stream' },
+        binary: { mimeType: 'application/pdf' },
       },
     );
     const ok = await run(params, { binary: { mimeType: 'image/png' } });
     assert.equal(ok.body.mimetype, 'image/png');
-    assert.equal((await run(params, { binary: { mimeType: '' } })).body.mimetype, 'image/jpeg');
+    for (const mimeType of ['', 'application/octet-stream']) {
+      assert.equal((await run(params, { binary: { mimeType } })).body.mimetype, 'image/jpeg');
+    }
   });
   test(`${label} picture checks the MIME type typed beside Base64 and leaves a URL alone`, async () => {
     const b64 = { ...base, [`${prefix}Source`]: 'base64', [`${prefix}Base64`]: 'SU1H' };

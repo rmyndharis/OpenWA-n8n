@@ -97,6 +97,17 @@ function explanationText(value) {
     return typeof text === 'string' && text.trim() ? text.trim() : undefined;
 }
 /**
+ * What the gateway adds to its standard error body, such as `code`, `reason` and
+ * `retryAfterSeconds` on a send it paced, or `albumId` and `sent` on an album that went
+ * out in part. Only its own shape is read: a proxy's JSON would put its noise on the item.
+ */
+function refusalDetails(error) {
+    const body = error.context?.data;
+    if (!body || typeof body !== 'object' || typeof body.statusCode !== 'number')
+        return {};
+    return Object.fromEntries(Object.entries(body).filter(([key]) => !['statusCode', 'error', 'message'].includes(key)));
+}
+/**
  * Recovers the server's explanation from a failed binary request.
  *
  * A binary operation asks for an arraybuffer, so when the server answers with an
@@ -1290,7 +1301,7 @@ class OpenWa {
                     placeholder: 'Add Field',
                     default: {},
                     displayOptions: { show: { resource: ['message'], operation: ['sendText'] } },
-                    description: 'Attach a preview card of your own instead of letting the engine build one. Baileys only: whatsapp-web.js answers 501 rather than dropping it silently. Both URL and Title must be set or nothing is sent, and the URL must also appear in the message text or WhatsApp renders no card at all.',
+                    description: 'Attach a preview card of your own instead of letting the engine build one. Baileys only: whatsapp-web.js answers 501 rather than dropping it silently. Both URL and Title must be set, or the message goes out without this card, and the URL must also appear in the message text or WhatsApp renders no card at all.',
                     options: [
                         {
                             displayName: 'Description',
@@ -1420,7 +1431,7 @@ class OpenWa {
                     displayOptions: { show: { resource: ['message'], operation: ['clickButton'] } },
                 },
                 {
-                    displayName: "A 404 here does not only mean the message is missing. The same answer covers a message with no media, media whose download was disabled or exceeded the storage cap, and media sent by URL, whose bytes the gateway never stores. Media sent from a binary field or base64 is retrievable; the same send done from a URL is not. The response is raw bytes, so the gateway's own sentence is decoded out of them and surfaced on the error description rather than in the item body.",
+                    displayName: "A 404 here does not only mean the message is missing. The same answer covers a message with no media, media whose download was disabled or exceeded the storage cap, and media sent by URL, whose bytes the gateway does not store (on whatsapp-web.js the echo of the send may bring them). Media sent from a binary field or base64 is retrievable. The response is raw bytes, so the gateway's own sentence is decoded out of them and surfaced on the error description rather than in the item body.",
                     name: 'messageGetMediaNotice',
                     type: 'notice',
                     default: '',
@@ -1470,7 +1481,7 @@ class OpenWa {
                     default: '',
                     required: true,
                     displayOptions: { show: { resource: ['message'], operation: ['sendProduct'] } },
-                    description: "The ID of the product in this account's catalog. A product with no image cannot be sent as a card, which the server reports as a 400. On OpenWA 0.39.2 or later, a product whose image URL is rejected by the gateway's SSRF guard also fails with 400 (Destination address is not allowed), with nothing sent and send pacing freed. This send takes no idempotency key, so leave Retry On Fail off: it would send the products of every input item again.",
+                    description: "The ID of the product in this account's catalog. A product with no image cannot be sent as a card, which the server reports as a 400. On OpenWA 0.39.2 or later, a product whose image URL is rejected by the gateway's SSRF guard also fails with 400 (Destination address is not allowed), with nothing sent and send pacing freed. Use it with OpenWA 0.41.3 or later: an older server reads the catalog with a query WhatsApp no longer answers, so the send ends in 503. This send takes no idempotency key, so leave Retry On Fail off: it would send the products of every input item again.",
                 },
                 {
                     displayName: 'Message',
@@ -1510,7 +1521,7 @@ class OpenWa {
                     default: '[]',
                     required: true,
                     displayOptions: { show: { resource: ['message'], operation: ['sendBulk'] } },
-                    description: 'Array of up to 100 items. Text item: { "chatId": "628...@c.us", "type": "text", "content": { "text": "hi" } }. Media item: same shape with "type" set to image/video/audio/document and the media nested under that key in "content" — provide it as a remote link or a "base64" field (base64 also needs "mimetype"), plus an optional "caption". No binary source in bulk. Items that are exactly alike (same chat ID, type, content, and variables) are collapsed by the server, keeping the first, so the batch total it reports back can be lower than the number of items sent. On OpenWA 0.36.0 or later, spellings of one chat ID that differ in letter case, a :device or .0 suffix, or the hosted form also count as the same, and Get Batch Status reports the normalized ID. Each item can also carry "variables" (an object of string values substituted into matching placeholders in the content) and, inside "content", "mentions" (a list of WhatsApp IDs: @c.us with the country code, or @lid). A document can set "filename", and an audio item "ptt": true to send a voice note.',
+                    description: 'Array of up to 100 items. Text item: { "chatId": "628...@c.us", "type": "text", "content": { "text": "hi" } }. Media item: same shape with "type" set to image/video/audio/document and the media nested under that key in "content" — provide it as a "url" or a "base64" field (base64 also needs "mimetype"), plus an optional "caption". No binary source in bulk. Items that are exactly alike (same chat ID, type, content, and variables) are collapsed by the server, keeping the first, so the batch total it reports back can be lower than the number of items sent. On OpenWA 0.36.0 or later, spellings of one chat ID that differ in letter case, a :device or .0 suffix, or the hosted form also count as the same, and Get Batch Status reports the normalized ID. Each item can also carry "variables" (an object of string values substituted into matching placeholders in the content) and, inside "content", "mentions" (a list of WhatsApp IDs: @c.us with the country code, or @lid). A document can set "filename", and an audio item "ptt": true to send a voice note.',
                 },
                 {
                     displayName: 'Batch ID',
@@ -1619,7 +1630,7 @@ class OpenWa {
                     type: 'json',
                     default: '',
                     displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
-                    description: 'Values substituted into the template\'s {{placeholder}} tokens, as a JSON object, e.g. {"name":"Alice"}',
+                    description: 'Values substituted into the template\'s {{placeholder}} tokens, as a JSON object, e.g. {"name":"Alice"}. A placeholder without a value here is sent as it is written.',
                 },
                 // Forward fields
                 {
@@ -2709,7 +2720,7 @@ class OpenWa {
                     default: '',
                     placeholder: '3EB0C767D26B8A3F1A2B, 3EB0C767D26B8A3F1A2C',
                     displayOptions: { show: { resource: ['chat'], operation: ['markRead'] } },
-                    description: 'Specific message IDs to acknowledge (max 100). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Baileys acknowledges individual messages, so without this only the newest message the engine still holds in memory gets a receipt: a burst leaves its earlier messages unread, and a restarted session has nothing to acknowledge at all. Ignored by whatsapp-web.js, whose own read receipt is chat-level.',
+                    description: 'Specific message IDs to acknowledge (max 100). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Baileys acknowledges individual messages, so without this only the newest received message gets a receipt: a burst leaves its earlier messages unread. After a restart that is the newest one the server stored (OpenWA 0.27.0 or later). Ignored by whatsapp-web.js, whose own read receipt is chat-level.',
                 },
                 {
                     displayName: 'Archive',
@@ -3343,7 +3354,7 @@ class OpenWa {
                     displayOptions: {
                         show: { resource: ['status'], operation: ['sendImage'], statusImageSource: ['base64'] },
                     },
-                    description: 'MIME type of the base64 image. OpenWA requires this for base64 payloads.',
+                    description: 'MIME type of the base64 image',
                 },
                 {
                     displayName: 'Video Source',
@@ -3400,7 +3411,7 @@ class OpenWa {
                     displayOptions: {
                         show: { resource: ['status'], operation: ['sendVideo'], statusVideoSource: ['base64'] },
                     },
-                    description: 'MIME type of the base64 video. OpenWA requires this for base64 payloads.',
+                    description: 'MIME type of the base64 video',
                 },
                 // ============== TEMPLATE OPERATIONS ==============
                 {
@@ -3582,7 +3593,7 @@ class OpenWa {
                     ],
                 },
                 {
-                    displayName: 'The catalog is Baileys only: whatsapp-web.js answers 501 on every operation here. Use List Products to find the product ID that Message > Send Product needs. Baileys reads no stock state from WhatsApp and reports isAvailable as true for every product, including hidden ones. A 503 can mean WhatsApp left the catalog query unanswered, which it does permanently for some business accounts, so treat a repeated 503 as that account being unsupported rather than as a transient worth retrying.',
+                    displayName: 'The catalog is Baileys only: whatsapp-web.js answers 501 on every operation here. Use List Products to find the product ID that Message > Send Product needs. Baileys reads no stock state from WhatsApp and reports isAvailable as true for every product, including hidden ones. Use it with OpenWA 0.41.3 or later: WhatsApp no longer answers the query an older server sends, so every read there ends in 503. On 0.41.3 or later a 503 means that WhatsApp did not answer in time or limited the rate, or that the server cannot reach graph.facebook.com.',
                     name: 'catalogEngineNotice',
                     type: 'notice',
                     default: '',
@@ -4237,7 +4248,7 @@ class OpenWa {
                     default: '',
                     required: true,
                     displayOptions: { show: { resource: ['apiKey'], operation: ['create'] } },
-                    description: 'A friendly name for the new key',
+                    description: 'A friendly name for the new key, 3 to 100 characters',
                 },
                 {
                     displayName: 'Fields',
@@ -4302,7 +4313,7 @@ class OpenWa {
                             default: '',
                             // Create takes its name from the required Name field above.
                             displayOptions: { show: { '/operation': ['update'] } },
-                            description: 'A new friendly name for the key',
+                            description: 'A new friendly name for the key, 3 to 100 characters',
                         },
                         {
                             displayName: 'Role',
@@ -4479,6 +4490,7 @@ class OpenWa {
                     // on the one path built to survive it.
                     let message;
                     let description;
+                    let details = {};
                     try {
                         const wrapped = error instanceof n8n_workflow_1.NodeApiError
                             ? error
@@ -4486,6 +4498,7 @@ class OpenWa {
                         message = wrapped.message;
                         const detail = explanationText(wrapped.description);
                         description = detail && detail !== wrapped.message ? detail : undefined;
+                        details = refusalDetails(wrapped);
                     }
                     catch {
                         message = String(error?.message ?? error);
@@ -4498,14 +4511,16 @@ class OpenWa {
                     // `message`, the usual column for the text to send. Setting `error` on the
                     // item would divert it too, but n8n then rewrites its json to {error} and
                     // drops the input fields it merges in. The regular output keeps
-                    // `description`, the shape workflows built on it already read.
-                    const toErrorOutput = this.getNode().onError === 'continueErrorOutput';
+                    // `description`, the shape workflows built on it already read. What the
+                    // gateway adds follows the same rule: fields there, text on the error output.
+                    const reason = description === undefined ? '' : `: ${description}`;
+                    const added = Object.entries(details)
+                        .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
+                        .join(', ');
                     returnData.push({
-                        json: description === undefined
-                            ? { error: message }
-                            : toErrorOutput
-                                ? { error: `${message}: ${description}` }
-                                : { error: message, description },
+                        json: this.getNode().onError === 'continueErrorOutput'
+                            ? { error: `${message}${reason}${added && ` (${added})`}` }
+                            : { ...details, error: message, ...(description && { description }) },
                         pairedItem: { item: i },
                     });
                     continue;

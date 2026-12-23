@@ -103,6 +103,35 @@ export function isOn(value: unknown): boolean {
 }
 
 /**
+ * Link Preview as the server takes it: true, false, or null for the engine's default,
+ * which a boolean cannot express. An expression may hand over a boolean, or its text.
+ * Any other value is refused: read as Engine Default it would build the card the user
+ * switched off, or clear the session's setting.
+ */
+export function readLinkPreview(
+  ctx: Pick<IExecuteFunctions, 'getNode'>,
+  value: unknown,
+  itemIndex: number,
+): boolean | null {
+  switch (asText(value, 'Link Preview').toLowerCase()) {
+    case 'yes':
+    case 'true':
+      return true;
+    case 'no':
+    case 'false':
+      return false;
+    case 'default':
+      return null;
+    default:
+      throw new NodeOperationError(
+        ctx.getNode(),
+        'Link Preview must be Engine Default, Generate a Preview or No Preview',
+        { itemIndex },
+      );
+  }
+}
+
+/**
  * Whether a raw, unresolved node parameter is an expression: n8n stores one as a
  * string starting with '='. Read from getNode().parameters, never from the resolved
  * value, where a field left empty and an expression that found nothing look alike.
