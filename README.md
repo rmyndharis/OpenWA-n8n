@@ -692,7 +692,12 @@ The Trigger listens on a URL n8n builds from the workflow, `<n8n webhook URL>/<w
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.41.3**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `b3a02f4f99ad96997043925e41e765c9b4bc497f`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.41.4**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `6f4f61f07a2200af8f84a2956090c6ba618e689d`.
+
+### OpenWA 0.41.4 behavior
+
+- **Documents by link on Baileys (server ≥ 0.41.4):** a document that **Send Bulk** sends by URL without a `filename` arrives under the name at the end of the URL, as on whatsapp-web.js. An older server sends it as `file`. **Send Document** always passes a name.
+- **Sends cut off by a disconnect (server ≥ 0.41.4):** on whatsapp-web.js, the `409` for a send whose session went down between its two attempts says that the message may or may not have been sent, so check the chat before sending it again. An older server says only that the session is not connected.
 
 ### OpenWA 0.41.3 behavior
 
@@ -784,7 +789,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 27 events of v0.41.3, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 27 events of v0.41.4, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
