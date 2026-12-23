@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_WEBHOOK_SECRET_LENGTH = exports.MIN_WEBHOOK_SECRET_LENGTH = void 0;
+exports.WEBHOOK_SECRET_MISSING = exports.MAX_WEBHOOK_SECRET_LENGTH = exports.MIN_WEBHOOK_SECRET_LENGTH = void 0;
 exports.normalizeWebhookSecret = normalizeWebhookSecret;
+exports.isWebhookSecretMissing = isWebhookSecretMissing;
 exports.webhookSecretProblem = webhookSecretProblem;
 const params_1 = require("../OpenWa/handlers/params");
 /**
@@ -29,6 +30,18 @@ function normalizeWebhookSecret(value) {
         return value;
     }
     return undefined;
+}
+/** The activation or request error for a secret `isWebhookSecretMissing` reports. */
+exports.WEBHOOK_SECRET_MISSING = 'Webhook secret resolved to nothing. For unsigned deliveries, leave the field empty.';
+/**
+ * Whether a secret was asked for and did not arrive: an expression that found nothing,
+ * such as a misspelled variable or an environment variable this process does not have,
+ * or one that yields no text. Read as "no secret", it would turn signing off on a webhook
+ * whose owner relies on it. An empty field means none, and so does a single expression
+ * that yields ''. `stored` is the raw parameter.
+ */
+function isWebhookSecretMissing(value, stored) {
+    return (normalizeWebhookSecret(value) === undefined && (value !== '' || (0, params_1.isTemplateExpression)(stored)));
 }
 /**
  * The reason the server would refuse this secret at registration, or null when it

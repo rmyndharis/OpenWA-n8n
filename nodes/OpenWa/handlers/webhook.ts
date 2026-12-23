@@ -3,7 +3,12 @@ import { NodeOperationError } from 'n8n-workflow';
 import { parseJsonParam } from '../../shared/jsonParam';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import { MAX_WEBHOOK_EVENTS, normalizeWebhookEvents } from '../../shared/webhookEvents';
-import { normalizeWebhookSecret, webhookSecretProblem } from '../../shared/webhookSecret';
+import {
+  isWebhookSecretMissing,
+  normalizeWebhookSecret,
+  WEBHOOK_SECRET_MISSING,
+  webhookSecretProblem,
+} from '../../shared/webhookSecret';
 import {
   asText,
   assertFieldsResolved,
@@ -165,6 +170,9 @@ export async function buildWebhookRequest(
     const body: Record<string, unknown> = { url, events };
     const rawWebhookSecret: unknown = this.getNodeParameter('webhookSecret', itemIndex, '');
     assertSecretLength(this.getNode(), rawWebhookSecret, itemIndex);
+    if (isWebhookSecretMissing(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+      throw new NodeOperationError(this.getNode(), WEBHOOK_SECRET_MISSING, { itemIndex });
+    }
     const webhookSecret = normalizeWebhookSecret(rawWebhookSecret);
     if (webhookSecret !== undefined) {
       body.secret = webhookSecret;

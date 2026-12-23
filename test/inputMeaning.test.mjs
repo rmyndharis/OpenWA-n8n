@@ -429,6 +429,13 @@ test('Webhook Create and Update reject non-string, whitespace-short, and NUL sec
     await refuses(update(bad), /Webhook secret must be a string/);
   }
   await refuses(webhookCreate({ webhookSecret: '123456789012345\0' }), /null characters/);
+  // A secret that was asked for and did not arrive must not register an unsigned webhook.
+  for (const missing of [undefined, null]) {
+    await refuses(webhookCreate({ webhookSecret: missing }), /Webhook secret resolved to nothing/);
+  }
+  await refuses(webhookCreate({ webhookSecret: '' }), /Webhook secret resolved to nothing/, {
+    nodeParameters: { webhookSecret: '={{ $json.a }}{{ $json.b }}' },
+  });
   await refuses(update('123456789012345\0'), /null characters/);
   await refuses(update('   '), /at least 16 characters/);
   const spaces16 = ' '.repeat(16);

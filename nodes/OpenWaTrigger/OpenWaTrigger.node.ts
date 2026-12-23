@@ -16,7 +16,12 @@ import { httpStatusFromError } from './httpStatus';
 import { webhookConfigHash } from './configHash';
 import { sanitizePathParam } from '../shared/sanitizePathParam';
 import { parseJsonParam, stableStringify } from '../shared/jsonParam';
-import { normalizeWebhookSecret, webhookSecretProblem } from '../shared/webhookSecret';
+import {
+  isWebhookSecretMissing,
+  normalizeWebhookSecret,
+  WEBHOOK_SECRET_MISSING,
+  webhookSecretProblem,
+} from '../shared/webhookSecret';
 import {
   MAX_WEBHOOK_EVENTS,
   WEBHOOK_EVENT_OPTIONS,
@@ -145,6 +150,12 @@ export class OpenWaTrigger implements INodeType {
 
         const webhookUrl = this.getNodeWebhookUrl('default') ?? '';
         const rawEvents = this.getNodeParameter('events');
+        const rawSecret: unknown = this.getNodeParameter('webhookSecret', '');
+        // Before the hash comparison: a missing secret reads as a changed one there, and the
+        // signed registration would be deleted for an activation that then fails.
+        if (isWebhookSecretMissing(rawSecret, this.getNode().parameters.webhookSecret)) {
+          throw new NodeOperationError(this.getNode(), WEBHOOK_SECRET_MISSING);
+        }
 
         // Drop the stored registration from the server and forget it locally, so the
         // caller can report absent and let n8n create a fresh one.
@@ -184,7 +195,7 @@ export class OpenWaTrigger implements INodeType {
         const currentHash = webhookConfigHash({
           url: webhookUrl,
           events: rawEvents,
-          secret: normalizeWebhookSecret(this.getNodeParameter('webhookSecret', '')) ?? '',
+          secret: normalizeWebhookSecret(rawSecret) ?? '',
           sessionId,
           filters: this.getNodeParameter('filters', ''),
         });
@@ -291,6 +302,9 @@ export class OpenWaTrigger implements INodeType {
         const secretProblem = webhookSecretProblem(rawWebhookSecret);
         if (secretProblem) {
           throw new NodeOperationError(this.getNode(), secretProblem);
+        }
+        if (isWebhookSecretMissing(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+          throw new NodeOperationError(this.getNode(), WEBHOOK_SECRET_MISSING);
         }
         const normalizedSecret = normalizeWebhookSecret(rawWebhookSecret) ?? '';
 
@@ -420,7 +434,15 @@ export class OpenWaTrigger implements INodeType {
 
     // Verify the HMAC-SHA256 signature when a secret is configured. OpenWA signs
     // the raw request body and sends it as `X-OpenWA-Signature: sha256=<hex>`.
-    const webhookSecret = normalizeWebhookSecret(this.getNodeParameter('webhookSecret', '')) ?? '';
+    const rawSecret: unknown = this.getNodeParameter('webhookSecret', '');
+    const webhookSecret = normalizeWebhookSecret(rawSecret) ?? '';
+    if (isWebhookSecretMissing(rawSecret, this.getNode().parameters.webhookSecret)) {
+      this.logger.warn(
+        'OpenWA Trigger cannot verify the delivery signature: the Webhook Secret expression resolved to no text. Fix the expression, or leave the field empty to receive unsigned deliveries.',
+      );
+      this.getResponseObject().status(401).send('Unauthorized');
+      return { noWebhookResponse: true };
+    }
     if (webhookSecret) {
       if (typeof req.readRawBody === 'function' && !req.rawBody) {
         try {

@@ -114,6 +114,9 @@ async function buildWebhookRequest(operation, itemIndex) {
         const body = { url, events };
         const rawWebhookSecret = this.getNodeParameter('webhookSecret', itemIndex, '');
         assertSecretLength(this.getNode(), rawWebhookSecret, itemIndex);
+        if ((0, webhookSecret_1.isWebhookSecretMissing)(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), webhookSecret_1.WEBHOOK_SECRET_MISSING, { itemIndex });
+        }
         const webhookSecret = (0, webhookSecret_1.normalizeWebhookSecret)(rawWebhookSecret);
         if (webhookSecret !== undefined) {
             body.secret = webhookSecret;

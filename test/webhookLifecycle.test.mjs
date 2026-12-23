@@ -52,7 +52,7 @@ function makeCtx(opts = {}) {
     calls,
     getWorkflowStaticData: () => staticData,
     getCredentials: async () => ({ serverUrl: 'http://localhost:2785' }),
-    getNode: () => ({ id: 'node-1', name: 'OpenWA Trigger' }),
+    getNode: () => ({ id: 'node-1', name: 'OpenWA Trigger', parameters: { webhookSecret: secret } }),
     // Mirrors n8n: an unset parameter falls back to the supplied default.
     getNodeParameter: (name, fallback) => (name in params ? params[name] : fallback),
     getNodeWebhookUrl: () => WEBHOOK_URL,
@@ -722,6 +722,24 @@ test('create: refuses non-string or NUL webhook secrets before deleting leftover
     assert.equal(calls.length, 0, 'invalid secret must stop before any HTTP call');
   }
 });
+
+for (const [label, storedSecret, resolved] of [
+  ['found nothing', '={{ $env.HOOK_SECRET }}', undefined],
+  ['is null', '={{ $vars.secret ?? null }}', null],
+  ['rendered as blank', '={{ $env.A }}{{ $env.B }}', ''],
+]) {
+  test(`activation refuses a secret expression that ${label} and leaves the signed registration alone`, async () => {
+    const { ctx, calls, staticData } = makeCtx({ configHash: 'hash of the signed registration' });
+    const read = ctx.getNodeParameter;
+    ctx.getNodeParameter = (name, fallback) => (name === 'webhookSecret' ? resolved : read(name, fallback));
+    ctx.getNode = () => ({ ...apiNode, parameters: { webhookSecret: storedSecret } });
+    for (const hook of ['checkExists', 'create']) {
+      await assert.rejects(() => hooks()[hook].call(ctx), /Webhook secret resolved to nothing/);
+    }
+    assert.equal(calls.length, 0);
+    assert.equal(staticData.webhookId, 'w1');
+  });
+}
 
 test('create: wraps a null 200 response as NodeApiError instead of TypeError', async () => {
   const { ctx } = makeCtx({

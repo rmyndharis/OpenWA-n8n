@@ -1,4 +1,4 @@
-import { textLength } from '../OpenWa/handlers/params';
+import { isTemplateExpression, textLength } from '../OpenWa/handlers/params';
 
 /**
  * Bounds the server places on an HMAC secret when registering a webhook.
@@ -26,6 +26,23 @@ export function normalizeWebhookSecret(value: unknown): string | undefined {
     return value;
   }
   return undefined;
+}
+
+/** The activation or request error for a secret `isWebhookSecretMissing` reports. */
+export const WEBHOOK_SECRET_MISSING =
+  'Webhook secret resolved to nothing. For unsigned deliveries, leave the field empty.';
+
+/**
+ * Whether a secret was asked for and did not arrive: an expression that found nothing,
+ * such as a misspelled variable or an environment variable this process does not have,
+ * or one that yields no text. Read as "no secret", it would turn signing off on a webhook
+ * whose owner relies on it. An empty field means none, and so does a single expression
+ * that yields ''. `stored` is the raw parameter.
+ */
+export function isWebhookSecretMissing(value: unknown, stored: unknown): boolean {
+  return (
+    normalizeWebhookSecret(value) === undefined && (value !== '' || isTemplateExpression(stored))
+  );
 }
 
 /**
