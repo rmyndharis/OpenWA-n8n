@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.19.0](https://github.com/rmyndharis/OpenWA-n8n/compare/v1.18.0...v1.19.0) (2026-12-23)
+
+
+### Features
+
+* support OpenWA 0.41.3 ([#107](https://github.com/rmyndharis/OpenWA-n8n/issues/107)) ([2a71d3d](https://github.com/rmyndharis/OpenWA-n8n/commit/2a71d3d1d7c42bccef0e579ae504dada77116e15))
+* support OpenWA 0.41.4 ([#110](https://github.com/rmyndharis/OpenWA-n8n/issues/110)) ([d7c3c39](https://github.com/rmyndharis/OpenWA-n8n/commit/d7c3c39dc9e27c9090f11e6b627565317931828e))
+
+
+### Bug Fixes
+
+* correct field texts and the README where they did not match the server ([655b124](https://github.com/rmyndharis/OpenWA-n8n/commit/655b124e498445fb2ac97d3f578de4036cbd4109))
+* keep the server's code, reason and retryAfterSeconds on an item that continues on fail ([655b124](https://github.com/rmyndharis/OpenWA-n8n/commit/655b124e498445fb2ac97d3f578de4036cbd4109))
+* read a boolean Link Preview and refuse an unknown one ([655b124](https://github.com/rmyndharis/OpenWA-n8n/commit/655b124e498445fb2ac97d3f578de4036cbd4109))
+* refuse a template or bulk placeholder that n8n would blank ([655b124](https://github.com/rmyndharis/OpenWA-n8n/commit/655b124e498445fb2ac97d3f578de4036cbd4109))
+* refuse a webhook secret expression that resolves to nothing instead of turning verification off ([655b124](https://github.com/rmyndharis/OpenWA-n8n/commit/655b124e498445fb2ac97d3f578de4036cbd4109))
+* refuse an API key name outside 3 to 100 characters with the reason ([655b124](https://github.com/rmyndharis/OpenWA-n8n/commit/655b124e498445fb2ac97d3f578de4036cbd4109))
+* refuse unresolved expressions and deliveries for a deactivated workflow ([#108](https://github.com/rmyndharis/OpenWA-n8n/issues/108)) ([655b124](https://github.com/rmyndharis/OpenWA-n8n/commit/655b124e498445fb2ac97d3f578de4036cbd4109))
+* send an untyped file as what the operation is for, and an Opus voice note as Ogg Opus ([655b124](https://github.com/rmyndharis/OpenWA-n8n/commit/655b124e498445fb2ac97d3f578de4036cbd4109))
+
 ## [1.18.0](https://github.com/rmyndharis/OpenWA-n8n/compare/v1.17.0...v1.18.0) (2026-12-20)
 
 
