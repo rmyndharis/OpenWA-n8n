@@ -19,6 +19,38 @@ const LINK_PREVIEW_STATES = new Map([
     ['default', null],
 ]);
 /**
+ * The `quietHours` session key the Quiet Hours group describes: a window, `false` for none, or
+ * `null` for the server's own `SEND_QUIET_HOURS`. The server takes the hours as numbers only.
+ */
+function quietHoursSetting(settings, itemIndex) {
+    const fail = (message) => {
+        throw new n8n_workflow_1.NodeOperationError(this.getNode(), message, { itemIndex });
+    };
+    const mode = (0, params_1.asText)(settings.mode, 'Quiet Hours Mode');
+    if (mode === 'server')
+        return null;
+    if (mode === 'none')
+        return false;
+    if (mode !== 'window') {
+        fail('Quiet Hours Mode must be Follow the Server, None or Set Hours');
+    }
+    const hour = (value, label) => {
+        const text = (0, params_1.asText)(value, label);
+        const parsed = text === '' ? Number.NaN : Number(text);
+        return Number.isInteger(parsed) && parsed >= 0 && parsed <= 23
+            ? parsed
+            : fail(`${label} must be a whole hour from 0 to 23`);
+    };
+    const start = hour(settings.start, 'Start Hour');
+    const end = hour(settings.end, 'End Hour');
+    if (start === end) {
+        fail('Start Hour and End Hour must differ');
+    }
+    (0, params_1.assertFieldsResolved)(this, { timeZone: settings.timeZone }, { timeZone: 'Time Zone' }, "Leave it empty to use the server's time zone.", itemIndex);
+    const timeZone = (0, params_1.asText)(settings.timeZone, 'Time Zone');
+    return timeZone ? { start, end, timeZone } : { start, end };
+}
+/**
  * Refuses a proxy URL the server's `@IsUrl` would reject, so a typo fails in the
  * editor rather than as a 504 half a minute into a Start that never produces a QR.
  * Deliberately looser than the server on the host itself: `require_tld: false` and
@@ -174,6 +206,7 @@ async function buildSessionRequest(operation, itemIndex) {
                 autoRejectCalls: 'Auto Reject Calls',
                 linkPreview: 'Link Preview',
                 maxReconnectAttempts: 'Max Reconnect Attempts',
+                quietHours: 'Quiet Hours',
                 reconnectBaseDelay: 'Reconnect Base Delay',
             }, params_1.LEAVE_UNCHANGED, itemIndex);
             const body = {};
@@ -204,6 +237,9 @@ async function buildSessionRequest(operation, itemIndex) {
                     throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Max Reconnect Attempts must be an integer between -1 and 20', { itemIndex });
                 }
                 body.maxReconnectAttempts = cap === -1 ? null : cap;
+            }
+            if (fields.quietHours !== undefined) {
+                body.quietHours = quietHoursSetting.call(this, fields.quietHours.settings ?? {}, itemIndex);
             }
             if (fields.reconnectBaseDelay !== undefined) {
                 const text = (0, params_1.asText)(fields.reconnectBaseDelay, 'Reconnect Base Delay');

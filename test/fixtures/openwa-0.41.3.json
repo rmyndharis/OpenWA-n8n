@@ -1,6 +1,6 @@
 {
-  "version": "0.41.2",
-  "commit": "6c01a06f406fd4c8304b24bf8d2e676334908db6",
+  "version": "0.41.3",
+  "commit": "b3a02f4f99ad96997043925e41e765c9b4bc497f",
   "repository": "rmyndharis/OpenWA",
   "contract": {
     "webhookEvents": [
@@ -106,7 +106,7 @@
       "caption": { "IsOptional": [], "IsString": [], "MaxLength": [1024] }
     },
     "maxSessionConfigBytes": 16384,
-    "sessionConfigKeys": ["autoRejectCalls", "linkPreview", "maxReconnectAttempts", "reconnectBaseDelay"],
+    "sessionConfigKeys": ["autoRejectCalls", "linkPreview", "maxReconnectAttempts", "quietHours", "reconnectBaseDelay"],
     "sessionGetProxy": {
       "method": "GET", "path": "sessions/:sessionId/proxy", "role": "ApiKeyRole.ADMIN", "unscoped": true
     },

@@ -6166,7 +6166,7 @@ for (const typeVersion of [1, 2]) {
   });
 }
 
-for (const field of ['autoRejectCalls', 'linkPreview', 'maxReconnectAttempts', 'reconnectBaseDelay']) {
+for (const field of ['autoRejectCalls', 'linkPreview', 'maxReconnectAttempts', 'quietHours', 'reconnectBaseDelay']) {
   for (const value of [undefined, null]) {
     test(`session/updateConfig refuses ${field} with no value (${value}) instead of dropping or resetting it`, async () => {
       const ctx = makeCtx({ params: { resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { autoRejectCalls: true, [field]: value } } });
@@ -6194,6 +6194,48 @@ for (const choice of ['maybe', '', 'true', 'toString', 1]) {
   test(`session/updateConfig refuses a Link Preview of ${JSON.stringify(choice)} instead of clearing the setting`, async () => {
     const ctx = makeCtx({ params: { resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { linkPreview: choice } } });
     await assert.rejects(() => new OpenWa().execute.call(ctx), /Link Preview must be Engine Default, Generate a Preview or No Preview/);
+    assert.equal(ctx.calls.length, 0);
+  });
+}
+
+// The group as n8n loads it: a child left at its default is not stored, and the loader fills it back in.
+function savedQuietHours(settings) {
+  const ctx = makeCtx();
+  const node = ctx.getNode();
+  node.parameters = { resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { quietHours: { settings } } };
+  const workflow = new Workflow({ nodes: [node], connections: {}, active: false, nodeTypes: { getByNameAndVersion: () => new OpenWa() } });
+  const loaded = workflow.getNode(node.name).parameters;
+  ctx.getNodeParameter = (name, _i, fallback) => workflow.expression.getParameterValue(loaded[name] ?? fallback, null, 0, 0, node.name, [{ json: {} }], 'manual', {});
+  return ctx;
+}
+
+for (const [label, settings, expected] of [
+  ['an untouched group', {}, null],
+  ['None', { mode: 'none' }, false],
+  ['Set Hours alone', { mode: 'window' }, { start: 22, end: 7 }],
+  ['midnight to five', { mode: 'window', start: 0, end: 5 }, { start: 0, end: 5 }],
+  ['a time zone', { mode: 'window', timeZone: ' Asia/Jakarta ' }, { start: 22, end: 7, timeZone: 'Asia/Jakarta' }],
+  ['hours given as text', { mode: 'window', start: '={{ "21" }}', end: '6' }, { start: 21, end: 6 }],
+]) {
+  test(`session/updateConfig sends quietHours for ${label}`, async () => {
+    const ctx = savedQuietHours(settings);
+    await new OpenWa().execute.call(ctx);
+    assert.deepEqual(singleCall(ctx).options.body, { quietHours: expected });
+  });
+}
+
+for (const [label, settings, message] of [
+  ['an unknown mode', { mode: 'off' }, /Quiet Hours Mode must be Follow the Server, None or Set Hours/],
+  ['a mode that found nothing', { mode: '={{ $json.missing }}' }, /Quiet Hours Mode must be/],
+  ['an hour above 23', { mode: 'window', start: 24 }, /Start Hour must be a whole hour from 0 to 23/],
+  ['half an hour', { mode: 'window', end: 7.5 }, /End Hour must be a whole hour from 0 to 23/],
+  ['an hour that found nothing', { mode: 'window', start: '={{ $json.missing }}' }, /Start Hour must be a whole hour/],
+  ['equal hours', { mode: 'window', start: 7 }, /Start Hour and End Hour must differ/],
+  ['a time zone that found nothing', { mode: 'window', timeZone: '={{ $json.missing }}' }, /Time Zone has no value\. Leave it empty/],
+]) {
+  test(`session/updateConfig refuses Quiet Hours with ${label} before sending`, async () => {
+    const ctx = savedQuietHours(settings);
+    await assert.rejects(() => new OpenWa().execute.call(ctx), message);
     assert.equal(ctx.calls.length, 0);
   });
 }

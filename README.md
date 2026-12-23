@@ -525,8 +525,9 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 | `maxReconnectAttempts` | 0-20, or null for unlimited | the next Start |
 | `reconnectBaseDelay` | 1000-300000 milliseconds | the next Start |
 | `linkPreview` (server ≥ 0.30.3) | boolean, or null for the engine default | the next Send Text or Send Template that sets neither Link Preview nor a custom preview |
+| `quietHours` (server ≥ 0.41.3) | `{ "start": 22, "end": 7, "timeZone": "Asia/Jakarta" }` in whole hours 0-23, false for none, or null for the server's `SEND_QUIET_HOURS` | the next send |
 
-Update Config offers `linkPreview` as Link Preview: Engine Default sends null, Generate a Preview sends true, and No Preview sends false. A server older than 0.30.3 refuses the field with `400`; in the Session Config JSON of Create, an older server stores the key and ignores it.
+Update Config offers `linkPreview` as Link Preview: Engine Default sends null, Generate a Preview sends true, and No Preview sends false. It offers `quietHours` as Quiet Hours: Follow the Server sends null, None sends false, and Set Hours sends the hours, with Time Zone left out when it is empty. A server older than the key refuses the field with `400`; in the Session Config JSON of Create, it stores the key and ignores it.
 
 **Session Start Relink (v0.39.0).** In multi-replica HA deployments (`MAIN_DATABASE_TYPE=postgres` with `NODE_URL` and per-pod auth volumes), **Session > Start** refuses with `409 Conflict` (`code: SESSION_CREDENTIALS_ON_OTHER_NODE`, or `code: SESSION_CREDENTIALS_SUPERSEDED` on server ≥ 0.40.0 when local credentials are from an earlier pairing) when the session's active credentials belong to another node. Enable **Relink** on **Session > Start** to send `?relink=true`, clearing prior node affinity once initialization succeeds and starting fresh QR pairing on the answering pod. When **Relink** is off, `relink` is omitted so older servers see the unchanged request.
 
@@ -653,7 +654,7 @@ Payload notes:
 - Message `type` is engine-neutral: voice notes are `voice`, shared contacts are `contact`, and plain chats are `text`.
 - Forwarded messages carry `data.isForwarded: true` (omitted when not forwarded) and `data.forwardingScore` (when positive) on `message.received` and `message.sent` deliveries, and `isForwarded` / `forwardingScore` on **Message > Get History** items (server ≥ 0.29.1; stripped on `revoked` placeholders and not stored in **Message > List** rows).
 - On Baileys (server ≥ 0.34.0), a photo or video belonging to a WhatsApp album carries `data.album` (`{ id, index? }`, with `index` set only on albums sent through this gateway) on `message.received` and `message.sent`, and `metadata.album` on **Message > List** rows (`message.ack` can also reference the album header `id`).
-- On Baileys (server ≥ 0.34.0), an HD copy of a photo or video arrives as a separate message carrying `data.hdCopyOf` (the ID of the standard-quality message it copies) on `message.received` and `message.sent`, and `metadata.hdCopyOf` on **Message > List** rows; workflows wanting each picture or video once can skip messages where `hdCopyOf` is present.
+- WhatsApp can send a photo or video twice: as one message, and as a copy in HD, in another encoding or in the original quality. The copy arrives as a separate message carrying `data.hdCopyOf` (the ID of the message it copies) on `message.received` and `message.sent`, `metadata.hdCopyOf` on **Message > List** rows and `hdCopyOf` on **Message > Get History** items; workflows wanting each picture or video once can skip messages where `hdCopyOf` is present. From server 0.34.0 this covers HD copies on Baileys only; the other copies and whatsapp-web.js need server ≥ 0.41.3.
 - On Baileys (server ≥ 0.38.0), a message sent from a Meta Click-to-WhatsApp ad or promoted Facebook post carries `data.adReferral` (`sourceType`, `sourceId`, `sourceUrl`, `sourceApp`, `title`, `body`, `mediaType`, `thumbnailUrl`, `ctwaClid`, `greetingMessageBody`, `automatedGreetingMessageShown`, `showAdAttribution`, `conversionSource`, and `entryPointConversion*` fields) on `message.received` and `message.sent`, and `metadata.adReferral` on **Message > List** rows. The sender's client supplies this unverified; read it with `fromMe`, and note it is stripped on `revoked` placeholders.
 - `session.restriction` deliveries (`data.kind`) and **Session > Get Status** / **List All** items (`restriction.kind`) report `reachout_timelock`, `tos_block`, `proxy_block` or `passkey_required`. `passkey_required` (server ≥ 0.30.0) means WhatsApp asks for a passkey to finish a Baileys device link, and it clears once the link reaches `ready`.
 - On server ≥ 0.39.2, `sessions.pushName` is NUL-stripped and clamped to 100 Unicode code points without splitting surrogate pairs on server writes and restores; **Session > Get Status**, **List All**, and **Start** pass the server's `pushName` value through unchanged.
@@ -680,7 +681,16 @@ The Trigger listens on a session-scoped webhook URL (`…/webhook/openwa-<sessio
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.41.2**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `6c01a06f406fd4c8304b24bf8d2e676334908db6`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.41.3**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `b3a02f4f99ad96997043925e41e765c9b4bc497f`.
+
+### OpenWA 0.41.3 behavior
+
+- **Quiet hours (server ≥ 0.41.3):** inside a session's quiet hours the server refuses every send (**Message > Edit**, **Send Product** and the Status posts included), **Group > Create** and **Group > Add Participants** with `429` (`code: SEND_PACING_LIMITED`, `reason: quiet_hours`). Set them per session with **Session > Update Config**, or for all sessions with the server's `SEND_QUIET_HOURS`. Nothing is sent or queued, and Retry On Fail does not wait long enough to outlast the window: send again after it ends, which the error's own text names, for example `Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)`. **Send Bulk** is refused whole inside the window, and a batch that runs into it fails its remaining messages.
+- **Pacing refusals name their rule (server ≥ 0.41.3):** the `reason` of a `SEND_PACING_LIMITED` refusal is `daily_cap`, `cold_daily_cap`, `breaker_open` or `quiet_hours`. **Message > Get Batch Status** keeps it in `results[].error`, with `retryAfterSeconds`.
+- **`hdCopyOf` on both engines (server ≥ 0.41.3):** whatsapp-web.js sets it too, it also marks a copy in another encoding or in the original quality, and **Message > Get History** items carry it.
+- **More Baileys messages arrive as what they hold (server ≥ 0.41.3):** spoiler, group mention, question and bot messages, animated stickers, polls of the newest kind and scheduled channel posts carry their own `type` instead of `unknown`, a scheduled message arrives at its scheduled time, and notices that hold no message (a group call beside `call.received`, a chat's sharing setting, an option added to a poll) no longer start a workflow.
+- On Baileys, **Message > React** on a channel post waits for WhatsApp's acknowledgement and answers `403` when it is refused and `503` when it is not confirmed. **Message > Forward** answers `400` instead of `500` for a message the server holds no readable content of.
+- On Baileys, `data.from` of a call event is the caller's phone number once WhatsApp has reported it to the session, and an `@lid` otherwise.
 
 ### OpenWA 0.41.2 behavior
 
@@ -762,7 +772,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 27 events of v0.41.2, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 27 events of v0.41.3, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -774,6 +784,7 @@ A few **optional fields** need a server newer than the badge. They are opt-in, s
 
 | Field | Where | Needs |
 | ----- | ----- | ----- |
+| **Quiet Hours (Config Fields)** | Session > Update Config | server ≥ 0.41.3 |
 | **Idempotency Key** | Status > Send Text, Image, Video, Voice | server ≥ 0.40.0 |
 | **Idempotency Key** | Group > Create | server ≥ 0.40.0 |
 | **Relink** | Session > Start | server ≥ 0.39.0 |
@@ -812,7 +823,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 ```
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
-- The contract check downloads twenty-seven source files from the pinned release commit, including `SendIdempotencyKey` per-`(sessionId, apiKeyId, idempotencyKey)` unique scoping, `MessageController.sendTemplate` `MESSAGES_SEND` + `TEMPLATES_READ` capabilities, `WebhooksListController.redriveDeliveryFailures` `@MinLength(1)` `sessionId` plus `403`/`503` responses and `ForbiddenException` scope guard, `StatusController` and `GroupController.create` `@IdempotentSend()`, the `session-start` `relink` query and `SESSION_CREDENTIALS_ON_OTHER_NODE` / `SESSION_CREDENTIALS_SUPERSEDED` conflict exceptions, `pushName` 100 code-point clamp, `sendProduct` SSRF error wrapper, `send-album` route/DTOs, album/HD/`adReferral` message fields, search NUL filter validation, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.41.2. Unit tests use the checked-in fixture and run without an upstream checkout.
+- The contract check downloads twenty-seven source files from the pinned release commit, including `SendIdempotencyKey` per-`(sessionId, apiKeyId, idempotencyKey)` unique scoping, `MessageController.sendTemplate` `MESSAGES_SEND` + `TEMPLATES_READ` capabilities, `WebhooksListController.redriveDeliveryFailures` `@MinLength(1)` `sessionId` plus `403`/`503` responses and `ForbiddenException` scope guard, `StatusController` and `GroupController.create` `@IdempotentSend()`, the `session-start` `relink` query and `SESSION_CREDENTIALS_ON_OTHER_NODE` / `SESSION_CREDENTIALS_SUPERSEDED` conflict exceptions, `pushName` 100 code-point clamp, `sendProduct` SSRF error wrapper, `send-album` route/DTOs, album/HD/`adReferral` message fields, search NUL filter validation, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.41.3. Unit tests use the checked-in fixture and run without an upstream checkout.
 - CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
 
 ## Contributing
