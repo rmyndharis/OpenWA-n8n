@@ -349,7 +349,7 @@ export class OpenWa implements INodeType {
           show: { resource: ['session'], operation: ['create'] },
         },
         description:
-          'Optional session config as a JSON object (at most 16384 bytes when serialized as JSON). The server reads exactly four keys and silently ignores anything else: autoRejectCalls (boolean, default false, Baileys only), maxReconnectAttempts (0-20, default unlimited), reconnectBaseDelay (1000-300000 ms, default 5000) and linkPreview (boolean, default unset: the preview of a Send Text or Send Template that sets none; needs OpenWA 0.30.3 or later, and an older server stores it and ignores it). The two reconnect keys bound only the gateway\'s own reconnect: on Baileys the engine retries a transient drop itself, with its own backoff and no cap. On OpenWA 0.24.0 or later, invalid values for these keys are rejected at creation. Reconnect changes apply from the next Start; autoRejectCalls applies to the next incoming call and linkPreview to the next send. A proxy belongs in the Proxy URL field and requires ADMIN, not in config. Example: {"autoRejectCalls":true,"maxReconnectAttempts":5}',
+          'Optional session config as a JSON object (at most 16384 bytes when serialized as JSON). The server reads exactly five keys and silently ignores anything else: autoRejectCalls (boolean, default false, Baileys only), maxReconnectAttempts (0-20, default unlimited), reconnectBaseDelay (1000-300000 ms, default 5000), linkPreview (boolean, default unset: the preview of a Send Text or Send Template that sets none; needs OpenWA 0.30.3 or later) and quietHours (such as {"start":22,"end":7,"timeZone":"Asia/Jakarta"} in whole hours, or false for none, default unset: the server\'s own; needs OpenWA 0.41.3 or later). A server older than a key stores it and ignores it. The two reconnect keys bound only the gateway\'s own reconnect: on Baileys the engine retries a transient drop itself, with its own backoff and no cap. On OpenWA 0.24.0 or later, invalid values for these keys are rejected at creation. Reconnect changes apply from the next Start; autoRejectCalls applies to the next incoming call, linkPreview and quietHours to the next send. A proxy belongs in the Proxy URL field and requires ADMIN, not in config. Example: {"autoRejectCalls":true,"maxReconnectAttempts":5}',
       },
       {
         displayName: 'Proxy URL',
@@ -415,6 +415,75 @@ export class OpenWa implements INodeType {
             default: -1,
             description:
               'How many consecutive reconnects the gateway attempts. Use -1 for unlimited, which is the default and the only way back to it once a cap is set. When the cap runs out the session stops in Failed until it is started by hand, and 0 means no gateway reconnect at all. On whatsapp-web.js that covers every reconnect; on Baileys only the one after a logged-out close, since the engine retries a transient drop itself with no cap. Applies from the next Start, not to a reconnect already under way.',
+          },
+          {
+            displayName: 'Quiet Hours',
+            name: 'quietHours',
+            type: 'fixedCollection',
+            typeOptions: { multipleValues: false },
+            default: { settings: {} },
+            description:
+              'The hours in which the server refuses every send of this session with 429 (code SEND_PACING_LIMITED, reason quiet_hours). Applies from the next send. Requires OpenWA 0.41.3 or later: an older server refuses the field with 400.',
+            options: [
+              {
+                displayName: 'Quiet Hours',
+                name: 'settings',
+                values: [
+                  {
+                    displayName: 'Mode',
+                    name: 'mode',
+                    type: 'options',
+                    options: [
+                      {
+                        name: 'Follow the Server',
+                        value: 'server',
+                        description: "Clear the session's own setting and use SEND_QUIET_HOURS",
+                      },
+                      {
+                        name: 'None',
+                        value: 'none',
+                        description: 'Send at any hour, even when SEND_QUIET_HOURS is set',
+                      },
+                      {
+                        name: 'Set Hours',
+                        value: 'window',
+                        description: 'Give this session hours of its own',
+                      },
+                    ],
+                    default: 'server',
+                  },
+                  {
+                    displayName: 'Start Hour',
+                    name: 'start',
+                    type: 'number',
+                    typeOptions: { minValue: 0, maxValue: 23 },
+                    default: 22,
+                    displayOptions: { show: { mode: ['window'] } },
+                    description: 'Local hour from which sends are refused (0-23)',
+                  },
+                  {
+                    displayName: 'End Hour',
+                    name: 'end',
+                    type: 'number',
+                    typeOptions: { minValue: 0, maxValue: 23 },
+                    default: 7,
+                    displayOptions: { show: { mode: ['window'] } },
+                    description:
+                      'Local hour from which sends are allowed again (0-23). An hour before Start Hour is on the next day.',
+                  },
+                  {
+                    displayName: 'Time Zone',
+                    name: 'timeZone',
+                    type: 'string',
+                    default: '',
+                    placeholder: 'Asia/Jakarta',
+                    displayOptions: { show: { mode: ['window'] } },
+                    description:
+                      'IANA name of the time zone the hours are read in. Leave it empty to use SEND_QUIET_HOURS_TZ, or UTC when the server sets none.',
+                  },
+                ],
+              },
+            ],
           },
           {
             displayName: 'Reconnect Base Delay (Ms)',

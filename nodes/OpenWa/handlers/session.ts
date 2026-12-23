@@ -22,6 +22,47 @@ const LINK_PREVIEW_STATES = new Map<string, boolean | null>([
 ]);
 
 /**
+ * The `quietHours` session key the Quiet Hours group describes: a window, `false` for none, or
+ * `null` for the server's own `SEND_QUIET_HOURS`. The server takes the hours as numbers only.
+ */
+function quietHoursSetting(
+  this: IExecuteFunctions,
+  settings: IDataObject,
+  itemIndex: number,
+): { start: number; end: number; timeZone?: string } | false | null {
+  const fail = (message: string): never => {
+    throw new NodeOperationError(this.getNode(), message, { itemIndex });
+  };
+  const mode = asText(settings.mode, 'Quiet Hours Mode');
+  if (mode === 'server') return null;
+  if (mode === 'none') return false;
+  if (mode !== 'window') {
+    fail('Quiet Hours Mode must be Follow the Server, None or Set Hours');
+  }
+  const hour = (value: unknown, label: string): number => {
+    const text = asText(value, label);
+    const parsed = text === '' ? Number.NaN : Number(text);
+    return Number.isInteger(parsed) && parsed >= 0 && parsed <= 23
+      ? parsed
+      : fail(`${label} must be a whole hour from 0 to 23`);
+  };
+  const start = hour(settings.start, 'Start Hour');
+  const end = hour(settings.end, 'End Hour');
+  if (start === end) {
+    fail('Start Hour and End Hour must differ');
+  }
+  assertFieldsResolved(
+    this,
+    { timeZone: settings.timeZone },
+    { timeZone: 'Time Zone' },
+    "Leave it empty to use the server's time zone.",
+    itemIndex,
+  );
+  const timeZone = asText(settings.timeZone, 'Time Zone');
+  return timeZone ? { start, end, timeZone } : { start, end };
+}
+
+/**
  * Refuses a proxy URL the server's `@IsUrl` would reject, so a typo fails in the
  * editor rather than as a 504 half a minute into a Start that never produces a QR.
  * Deliberately looser than the server on the host itself: `require_tld: false` and
@@ -210,6 +251,7 @@ export async function buildSessionRequest(
         autoRejectCalls?: boolean;
         linkPreview?: string | boolean;
         maxReconnectAttempts?: number;
+        quietHours?: { settings?: IDataObject };
         reconnectBaseDelay?: number;
       };
       // A PATCH merges: an absent key leaves the stored value alone, and an explicit
@@ -222,6 +264,7 @@ export async function buildSessionRequest(
           autoRejectCalls: 'Auto Reject Calls',
           linkPreview: 'Link Preview',
           maxReconnectAttempts: 'Max Reconnect Attempts',
+          quietHours: 'Quiet Hours',
           reconnectBaseDelay: 'Reconnect Base Delay',
         },
         LEAVE_UNCHANGED,
@@ -264,6 +307,9 @@ export async function buildSessionRequest(
           );
         }
         body.maxReconnectAttempts = cap === -1 ? null : cap;
+      }
+      if (fields.quietHours !== undefined) {
+        body.quietHours = quietHoursSetting.call(this, fields.quietHours.settings ?? {}, itemIndex);
       }
       if (fields.reconnectBaseDelay !== undefined) {
         const text = asText(fields.reconnectBaseDelay, 'Reconnect Base Delay');
