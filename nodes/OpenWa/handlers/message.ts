@@ -8,9 +8,12 @@ import { resolveMediaSource, type MediaParamNames } from '../media';
 import {
   assertFieldsResolved,
   assertFiniteNumber,
+  assertKeepsPlaceholders,
   assertNotOpaque,
+  assertResolved,
   isFullJid,
   readIdempotencyKeyHeader,
+  readLinkPreview,
   requireFullJid,
   requireText,
   toQueryParams,
@@ -145,11 +148,14 @@ function applyLinkPreview(
   body: Record<string, unknown>,
   itemIndex: number,
 ): void {
-  const choice = this.getNodeParameter('linkPreview', itemIndex, 'default') as string;
-  if (choice === 'yes') {
-    body.linkPreview = true;
-  } else if (choice === 'no') {
-    body.linkPreview = false;
+  const value: unknown = this.getNodeParameter('linkPreview', itemIndex, 'default');
+  // A blank cell or a missing column keeps the engine's default, as it always has.
+  if (value === undefined || value === null || value === '') {
+    return;
+  }
+  const choice = readLinkPreview(this, value, itemIndex);
+  if (choice !== null) {
+    body.linkPreview = choice;
   }
 }
 
@@ -464,12 +470,7 @@ export async function buildMessageRequest(
     if (caption) {
       body.caption = caption;
     }
-    // OpenWA rejects base64 without a mimetype; fall back to the server's own
-    // default if the binary item somehow carries no MIME type.
-    Object.assign(
-      body,
-      await resolveMediaSource.call(this, itemIndex, IMAGE_MEDIA, 'application/octet-stream'),
-    );
+    Object.assign(body, await resolveMediaSource.call(this, itemIndex, IMAGE_MEDIA, 'image/jpeg'));
   } else if (operation === 'sendAlbum') {
     if (/@(?:newsletter|broadcast)$/i.test(chatId)) {
       throw new NodeOperationError(
@@ -547,14 +548,19 @@ export async function buildMessageRequest(
   } else if (operation === 'sendAudio') {
     endpoint = `/api/sessions/${sessionId}/messages/send-audio`;
     body = { chatId };
-    // Fall back to the voice-note format if the binary item carries no MIME type.
-    Object.assign(
-      body,
-      await resolveMediaSource.call(this, itemIndex, AUDIO_MEDIA, 'audio/ogg; codecs=opus'),
-    );
     // Deliver as a true WhatsApp voice note (PTT). Only attach `ptt` when enabled so
     // plain-audio sends stay backward-compatible; the field requires server >= v0.7.17.
-    if (isOn(this.getNodeParameter('sendAsVoiceNote', itemIndex, false))) {
+    const asVoiceNote = isOn(this.getNodeParameter('sendAsVoiceNote', itemIndex, false));
+    Object.assign(
+      body,
+      await resolveMediaSource.call(
+        this,
+        itemIndex,
+        AUDIO_MEDIA,
+        asVoiceNote ? 'audio/ogg; codecs=opus' : 'audio/mpeg',
+      ),
+    );
+    if (asVoiceNote) {
       body.ptt = true;
     }
   } else if (operation === 'reply') {
@@ -567,15 +573,19 @@ export async function buildMessageRequest(
   } else if (operation === 'react') {
     endpoint = `/api/sessions/${sessionId}/messages/react`;
     // An empty emoji removes the existing reaction — the field is intentionally sent.
+    const rawEmoji: unknown = this.getNodeParameter('emoji', itemIndex, '');
+    assertResolved(
+      this,
+      rawEmoji,
+      this.getNode().parameters.emoji,
+      'Emoji',
+      'To remove the reaction, leave the field empty.',
+      itemIndex,
+    );
     body = {
       chatId,
       messageId: requireText(this, 'messageId', 'Message ID', itemIndex),
-      emoji: assertNotOpaque(
-        this,
-        this.getNodeParameter('emoji', itemIndex, ''),
-        'Emoji',
-        itemIndex,
-      ) as string,
+      emoji: assertNotOpaque(this, rawEmoji, 'Emoji', itemIndex) as string,
     };
   } else if (operation === 'delete') {
     endpoint = `/api/sessions/${sessionId}/messages/delete`;
@@ -601,14 +611,10 @@ export async function buildMessageRequest(
     if (caption) {
       body.caption = caption;
     }
-    Object.assign(
-      body,
-      await resolveMediaSource.call(this, itemIndex, VIDEO_MEDIA, 'application/octet-stream'),
-    );
+    Object.assign(body, await resolveMediaSource.call(this, itemIndex, VIDEO_MEDIA, 'video/mp4'));
   } else if (operation === 'sendSticker') {
     endpoint = `/api/sessions/${sessionId}/messages/send-sticker`;
     body = { chatId };
-    // Stickers must be WebP; fall back to that if the binary item carries no MIME type.
     Object.assign(
       body,
       await resolveMediaSource.call(this, itemIndex, STICKER_MEDIA, 'image/webp'),
@@ -665,9 +671,19 @@ export async function buildMessageRequest(
     } else {
       body.templateName = templateName;
     }
+    // Without its variables the message goes out with the placeholders in it.
+    const rawVars: unknown = this.getNodeParameter('templateVars', itemIndex, '');
+    assertResolved(
+      this,
+      rawVars,
+      this.getNode().parameters.templateVars,
+      'Template variables',
+      'For a template without variables, leave the field empty.',
+      itemIndex,
+    );
     let parsedVars: unknown;
     try {
-      parsedVars = parseJsonParam(this.getNodeParameter('templateVars', itemIndex, ''));
+      parsedVars = parseJsonParam(rawVars);
     } catch {
       throw new NodeOperationError(this.getNode(), 'Template variables must be valid JSON', {
         itemIndex,
@@ -745,10 +761,16 @@ export async function buildMessageRequest(
     };
   } else if (operation === 'votePoll') {
     endpoint = `/api/sessions/${sessionId}/messages/vote-poll`;
-    const selections = toStringList(
-      this.getNodeParameter('pollVoteOptions', itemIndex, ''),
+    const rawSelections: unknown = this.getNodeParameter('pollVoteOptions', itemIndex, '');
+    assertResolved(
+      this,
+      rawSelections,
+      this.getNode().parameters.pollVoteOptions,
       'Selected Options',
+      'To clear the vote, leave the field empty.',
+      itemIndex,
     );
+    const selections = toStringList(rawSelections, 'Selected Options');
     if (selections.length > MAX_POLL_VOTE_OPTIONS) {
       throw new NodeOperationError(
         this.getNode(),
@@ -797,6 +819,7 @@ export async function buildMessageRequest(
     };
   } else if (operation === 'sendBulk') {
     endpoint = `/api/sessions/${sessionId}/messages/send-bulk`;
+    assertKeepsPlaceholders(this, this.getNode().parameters.bulkMessages, 'Messages', itemIndex);
     let messages: unknown[];
     try {
       messages = parseBulkMessages(this.getNodeParameter('bulkMessages', itemIndex, '[]'));

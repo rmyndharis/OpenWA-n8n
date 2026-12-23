@@ -19,11 +19,10 @@ async function buildCallRequest(operation, itemIndex) {
         }
         case 'createLink': {
             const raw = this.getNodeParameter('callLinkStartTime', itemIndex, '');
+            (0, params_1.assertResolved)(this, raw, this.getNode().parameters.callLinkStartTime, 'Start time', 'To start now, leave the field empty.', itemIndex);
             // Both fields are required by the DTO. "Now" is the ordinary case, so a blank
             // picker means now rather than an omitted key, which would be a 400.
-            const startTime = raw === '' || raw === undefined || raw === null
-                ? Date.now()
-                : (0, params_1.toEpochMs)(this, raw, 'Start time', itemIndex);
+            const startTime = raw === '' || raw === null ? Date.now() : (0, params_1.toEpochMs)(this, raw, 'Start time', itemIndex);
             if (!Number.isSafeInteger(startTime) || startTime < 1 || startTime > 8_640_000_000_000_000) {
                 throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Start time must be a whole epoch-millisecond timestamp in the valid range', { itemIndex });
             }

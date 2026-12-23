@@ -16,7 +16,12 @@ import { httpStatusFromError } from './httpStatus';
 import { webhookConfigHash } from './configHash';
 import { sanitizePathParam } from '../shared/sanitizePathParam';
 import { parseJsonParam, stableStringify } from '../shared/jsonParam';
-import { normalizeWebhookSecret, webhookSecretProblem } from '../shared/webhookSecret';
+import {
+  isWebhookSecretMissing,
+  normalizeWebhookSecret,
+  WEBHOOK_SECRET_MISSING,
+  webhookSecretProblem,
+} from '../shared/webhookSecret';
 import {
   MAX_WEBHOOK_EVENTS,
   WEBHOOK_EVENT_OPTIONS,
@@ -24,6 +29,18 @@ import {
 } from '../shared/webhookEvents';
 import { serverBaseUrl } from '../shared/serverUrl';
 import { getSessions } from '../OpenWa/loadOptions';
+import { assertResolved, isOn } from '../OpenWa/handlers/params';
+
+/** Filters that were asked for and did not arrive would let every selected event through. */
+function assertFiltersResolved(ctx: IHookFunctions): void {
+  assertResolved(
+    ctx,
+    ctx.getNodeParameter('filters', ''),
+    ctx.getNode().parameters.filters,
+    'Filters',
+    'To receive every selected event, leave the field empty.',
+  );
+}
 
 export class OpenWaTrigger implements INodeType {
   description: INodeTypeDescription = {
@@ -99,7 +116,7 @@ export class OpenWaTrigger implements INodeType {
         type: 'json',
         default: '',
         description:
-          'Server-side filters as JSON: <code>{"conditions":[{"field":"type","operator":"is","value":["text"]}]}</code>. Conditions are ANDed, at most 20. Fields: <code>sender</code>, <code>recipient</code>, <code>body</code>, <code>type</code>, <code>isGroup</code>, <code>kind</code>, <code>chatId</code>, <code>fromMe</code>, <code>hasMedia</code> and <code>mentions</code>. ID, mentions, type and kind values are non-empty arrays; body is text and boolean values are real booleans. <code>chatId</code> scopes a conversation (server 0.23.6 or later); on 0.25.0 or later it also scopes Message Ack and Message Failed when their payload carries the chat. <code>sender</code> still suppresses acks without a sender. An <code>is</code> condition on a missing ID, type or kind suppresses that event; a missing boolean reads as false. <code>kind</code> (server 0.23.4 or later) is individual, group, channel, status, broadcast or unknown; use it to distinguish channel posts from other non-group messages. Filters narrow only message events; every other event, such as chat.update, arrives regardless. A filtered-out delivery is silent. Each Trigger registers its own webhook (16 per session by default). Give each filter set its own Trigger and URL: activation removes other registrations using the same URL, and filter changes re-register on activation.',
+          'Server-side filters as JSON: <code>{"conditions":[{"field":"type","operator":"is","value":["text"]}]}</code>. Conditions are ANDed, at most 20. Fields: <code>sender</code>, <code>recipient</code>, <code>body</code>, <code>type</code>, <code>isGroup</code>, <code>kind</code>, <code>chatId</code>, <code>fromMe</code>, <code>hasMedia</code> and <code>mentions</code>. ID, mentions, type and kind values are non-empty arrays; body is text and boolean values are real booleans. <code>chatId</code> scopes a conversation (server 0.23.6 or later); on 0.25.0 or later it also scopes Message Ack and Message Failed when their payload carries the chat. <code>sender</code> still suppresses acks without a sender. An <code>is</code> condition on a missing ID, type or kind suppresses that event; a missing boolean reads as false, and a reaction, deletion, ack or receipt carries no <code>isGroup</code>. <code>kind</code> (server 0.23.4 or later) is individual, group, channel, status, broadcast or unknown; use it, not <code>isGroup</code>, to keep only direct chats. Filters narrow only message events; every other event, such as chat.update, arrives regardless. A filtered-out delivery is silent. Each Trigger registers its own webhook (16 per session by default). Give each filter set its own Trigger and URL: activation removes other registrations using the same URL, and filter changes re-register on activation.',
       },
       {
         displayName: 'Deduplicate Deliveries',
@@ -107,11 +124,11 @@ export class OpenWaTrigger implements INodeType {
         type: 'boolean',
         default: false,
         description:
-          "Whether to drop a repeated delivery of the same event, keyed on the envelope's event name and idempotencyKey. OpenWA guarantees at-least-once delivery: it retries a failed POST and replays any delivery stranded by a gateway crash, both under the same idempotencyKey, either of which can otherwise run this workflow twice. Including the event name preserves both message.sent and message.received deliveries for Note-to-Self messages, which share one idempotencyKey. Best-effort: n8n saves the record of seen events once per delivery, so deliveries that overlap can each miss the other, and a replay of one of them can then still run. From n8n 2.19.2 until n8n fixed it in 2.46 (the fix is in the source of 2.46.4 and later), n8n does not save the record at all, so the option has no effect there; de-duplicate downstream on (event, idempotencyKey) instead.",
+          "Whether to drop a repeated delivery of the same event, keyed on the envelope's event name and idempotencyKey. OpenWA retries a failed POST and replays a delivery that a gateway crash interrupted, both under the same idempotencyKey, and either can otherwise run this workflow twice. Including the event name preserves both message.sent and message.received deliveries for Note-to-Self messages, which share one idempotencyKey. Best-effort: n8n saves the record of seen events once per delivery, so deliveries that overlap can each miss the other, and a replay of one of them can then still run. From n8n 2.19.2 until n8n fixed it in 2.46 (the fix is in the source of 2.46.4 and later), n8n does not save the record at all, so the option has no effect there; de-duplicate downstream on (event, idempotencyKey) instead.",
       },
       {
         displayName:
-          'Each event arrives as an envelope: <code>event</code>, <code>timestamp</code>, <code>sessionId</code>, <code>idempotencyKey</code>, <code>deliveryId</code>, and the event payload under <code>data</code>. Read message fields from <code>data</code> (e.g. <code>{{ $json.data }}</code>). To de-duplicate downstream, key on <code>(event, idempotencyKey)</code> (Note-to-Self messages share one <code>idempotencyKey</code> across <code>message.sent</code> and <code>message.received</code>); <code>idempotencyKey</code> is reused across retries and crash replays while <code>deliveryId</code> identifies a single attempt and changes on every replay. Some payloads carry extra fields under <code>data</code>, e.g. <code>isForwarded: true</code> (with <code>forwardingScore</code> when positive) on a forwarded message, <code>type: "masked"</code> for a withheld business message, <code>revokedId</code> on a <code>message.revoked</code> event, <code>album</code> (album header ID and optional index) on a Baileys album photo or video, <code>hdCopyOf</code> on the copy WhatsApp sends beside a photo or video (Baileys from OpenWA 0.34.0, both engines from 0.41.3), and <code>adReferral</code> on a Baileys Click-to-WhatsApp ad message (OpenWA 0.38.0 or later).',
+          'Each event arrives as an envelope: <code>event</code>, <code>timestamp</code>, <code>sessionId</code>, <code>idempotencyKey</code>, <code>deliveryId</code>, and the event payload under <code>data</code>. Read message fields from <code>data</code> (e.g. <code>{{ $json.data }}</code>). To de-duplicate downstream, key on <code>(event, idempotencyKey)</code> (Note-to-Self messages share one <code>idempotencyKey</code> across <code>message.sent</code> and <code>message.received</code>); <code>idempotencyKey</code> is reused across retries and crash replays while <code>deliveryId</code> stays the same on a retry and changes on every replay. Some payloads carry extra fields under <code>data</code>, e.g. <code>isForwarded: true</code> (with <code>forwardingScore</code> when positive) on a forwarded message, <code>type: "masked"</code> for a withheld business message, <code>revokedId</code> on a <code>message.revoked</code> event, <code>album</code> (album header ID and optional index) on a Baileys album photo or video, <code>hdCopyOf</code> on the copy WhatsApp sends beside a photo or video (Baileys from OpenWA 0.34.0, both engines from 0.41.3), and <code>adReferral</code> on a Baileys Click-to-WhatsApp ad message (OpenWA 0.38.0 or later).',
         name: 'outputShapeNotice',
         type: 'notice',
         default: '',
@@ -145,6 +162,13 @@ export class OpenWaTrigger implements INodeType {
 
         const webhookUrl = this.getNodeWebhookUrl('default') ?? '';
         const rawEvents = this.getNodeParameter('events');
+        const rawSecret: unknown = this.getNodeParameter('webhookSecret', '');
+        // Before the hash comparison: a missing secret or filter reads as a changed one
+        // there, and the registration would be deleted for an activation that then fails.
+        if (isWebhookSecretMissing(rawSecret, this.getNode().parameters.webhookSecret)) {
+          throw new NodeOperationError(this.getNode(), WEBHOOK_SECRET_MISSING);
+        }
+        assertFiltersResolved(this);
 
         // Drop the stored registration from the server and forget it locally, so the
         // caller can report absent and let n8n create a fresh one.
@@ -184,7 +208,7 @@ export class OpenWaTrigger implements INodeType {
         const currentHash = webhookConfigHash({
           url: webhookUrl,
           events: rawEvents,
-          secret: normalizeWebhookSecret(this.getNodeParameter('webhookSecret', '')) ?? '',
+          secret: normalizeWebhookSecret(rawSecret) ?? '',
           sessionId,
           filters: this.getNodeParameter('filters', ''),
         });
@@ -292,6 +316,9 @@ export class OpenWaTrigger implements INodeType {
         if (secretProblem) {
           throw new NodeOperationError(this.getNode(), secretProblem);
         }
+        if (isWebhookSecretMissing(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+          throw new NodeOperationError(this.getNode(), WEBHOOK_SECRET_MISSING);
+        }
         const normalizedSecret = normalizeWebhookSecret(rawWebhookSecret) ?? '';
 
         const body: Record<string, unknown> = {
@@ -306,6 +333,7 @@ export class OpenWaTrigger implements INodeType {
         // instead of waking a workflow that would only discard it. The field is
         // `type: 'json'`, so an expression-driven value arrives already resolved as
         // an object rather than as text; both shapes are accepted.
+        assertFiltersResolved(this);
         let parsedFilters: unknown;
         try {
           parsedFilters = parseJsonParam(this.getNodeParameter('filters', ''));
@@ -418,9 +446,25 @@ export class OpenWaTrigger implements INodeType {
   async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
     const req = this.getRequestObject();
 
+    // When the gateway is down or refuses the API key at deactivation, `delete` above
+    // fails, and n8n before 1.122 then keeps the route of the inactive workflow and runs
+    // it for every delivery. A test URL runs in mode 'manual', where inactive is normal.
+    if (this.getMode() === 'webhook' && this.getWorkflow().active === false) {
+      this.getResponseObject().status(404).send('The workflow is not active');
+      return { noWebhookResponse: true };
+    }
+
     // Verify the HMAC-SHA256 signature when a secret is configured. OpenWA signs
     // the raw request body and sends it as `X-OpenWA-Signature: sha256=<hex>`.
-    const webhookSecret = normalizeWebhookSecret(this.getNodeParameter('webhookSecret', '')) ?? '';
+    const rawSecret: unknown = this.getNodeParameter('webhookSecret', '');
+    const webhookSecret = normalizeWebhookSecret(rawSecret) ?? '';
+    if (isWebhookSecretMissing(rawSecret, this.getNode().parameters.webhookSecret)) {
+      this.logger.warn(
+        'OpenWA Trigger cannot verify the delivery signature: the Webhook Secret expression resolved to no text. Fix the expression, or leave the field empty to receive unsigned deliveries.',
+      );
+      this.getResponseObject().status(401).send('Unauthorized');
+      return { noWebhookResponse: true };
+    }
     if (webhookSecret) {
       if (typeof req.readRawBody === 'function' && !req.rawBody) {
         try {
@@ -466,13 +510,13 @@ export class OpenWaTrigger implements INodeType {
 
     // Optional de-duplication, keyed on `idempotencyKey`: that value identifies the
     // EVENT and is reused verbatim when the gateway replays a delivery stranded by a
-    // crash. `deliveryId` identifies one attempt and is re-minted on every replay, so
-    // keying on it catches an in-process retry but misses exactly the redelivery this
-    // option exists to absorb. `deliveryId` remains the fallback for older gateways
+    // crash. `deliveryId` is kept by a retry but re-minted on every replay, so keying on
+    // it catches an in-process retry but misses exactly the redelivery this option exists
+    // to absorb. `deliveryId` remains the fallback for older gateways
     // whose envelope carries no idempotency key.
     // Best-effort: static data is saved per execution, so two deliveries arriving at
     // the same moment can both pass.
-    if (this.getNodeParameter('deduplicateDeliveries', false) as boolean) {
+    if (isOn(this.getNodeParameter('deduplicateDeliveries', false))) {
       const envelope = body as Record<string, unknown>;
       // A Webhook > Test delivery is exempt. Before server 0.24.0 its idempotency key
       // was derived from the webhook id alone, so every test of the same webhook

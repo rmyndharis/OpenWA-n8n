@@ -2,7 +2,7 @@ import type { IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import { assertImageMedia, resolveMediaSource, type MediaParamNames } from '../media';
-import { requireText, asText, textLength, isTemplateExpression } from './params';
+import { requireText, asText, assertResolved, textLength } from './params';
 import type { RequestSpec } from './types';
 
 const PICTURE_MEDIA: MediaParamNames = {
@@ -48,17 +48,15 @@ export async function buildProfileRequest(
       // whitespace alone, which trims to the same empty string as a deliberate clear.
       // A real null, such as an empty database column, still clears it, as in 1.0.1.
       const rawStatus = this.getNodeParameter('profileStatus', itemIndex, '');
+      assertResolved(
+        this,
+        rawStatus,
+        this.getNode().parameters.profileStatus,
+        'Status',
+        'To clear the about text, leave the field empty.',
+        itemIndex,
+      );
       const status = asText(rawStatus, 'Status');
-      if (
-        rawStatus === undefined ||
-        (!status && isTemplateExpression(this.getNode().parameters.profileStatus))
-      ) {
-        throw new NodeOperationError(
-          this.getNode(),
-          'Status resolved to nothing. To clear the about text, leave the field empty.',
-          { itemIndex },
-        );
-      }
       if (textLength(status) > MAX_STATUS_LENGTH) {
         throw new NodeOperationError(
           this.getNode(),

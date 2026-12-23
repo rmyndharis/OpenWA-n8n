@@ -94,7 +94,11 @@ export async function buildApiKeyRequest(
     delete fields.name;
     delete fields.clearDeniedPermissions;
     const body: IDataObject = {
-      name: requireText(this, 'keyName', 'API key name', itemIndex),
+      name: checkedKeyName(
+        this,
+        requireText(this, 'keyName', 'API key name', itemIndex),
+        itemIndex,
+      ),
       ...collectApiKeyFields.call(
         this,
         fields,
@@ -136,6 +140,21 @@ export async function buildApiKeyRequest(
     default:
       return null;
   }
+}
+
+/** The gateway takes a key name of 3 to 100 characters, and in production its 400 does not say so. */
+function checkedKeyName(ctx: IExecuteFunctions, name: string, itemIndex: number): string {
+  const length = [...name].length;
+  if (length < 3 || length > 100) {
+    throw new NodeOperationError(
+      ctx.getNode(),
+      length < 3
+        ? 'API key name must have at least 3 characters'
+        : 'API key name cannot exceed 100 characters',
+      { itemIndex },
+    );
+  }
+  return name;
 }
 
 /**
@@ -199,7 +218,7 @@ function collectApiKeyFields(
   // never happened as a success.
   const name = optionalNonBlank(this, fields.name as string | undefined, 'Name', itemIndex);
   if (name !== undefined) {
-    body.name = name;
+    body.name = checkedKeyName(this, name, itemIndex);
   }
   const role = asText(fields.role, 'Role');
   if (role) {

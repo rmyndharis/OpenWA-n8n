@@ -14,6 +14,13 @@ export declare function asText(value: unknown, label?: string): string;
  */
 export declare function isOn(value: unknown): boolean;
 /**
+ * Link Preview as the server takes it: true, false, or null for the engine's default,
+ * which a boolean cannot express. An expression may hand over a boolean, or its text.
+ * Any other value is refused: read as Engine Default it would build the card the user
+ * switched off, or clear the session's setting.
+ */
+export declare function readLinkPreview(ctx: Pick<IExecuteFunctions, 'getNode'>, value: unknown, itemIndex: number): boolean | null;
+/**
  * Whether a raw, unresolved node parameter is an expression: n8n stores one as a
  * string starting with '='. Read from getNode().parameters, never from the resolved
  * value, where a field left empty and an expression that found nothing look alike.
@@ -27,6 +34,12 @@ export declare function isExpression(raw: unknown): boolean;
  * real '' from one is a deliberate value.
  */
 export declare function isTemplateExpression(raw: unknown): boolean;
+/**
+ * Refuses an expression holding a {{name}} the gateway should fill in. n8n's editor turns text
+ * with braces into an expression by itself and renders an unknown name as nothing, so the
+ * placeholder would be gone from what is stored or sent. Same names as the gateway reads.
+ */
+export declare function assertKeepsPlaceholders(ctx: IExecuteFunctions, stored: unknown, label: string, itemIndex: number): void;
 export declare function requireJid(ctx: IExecuteFunctions, paramName: string, label: string, itemIndex: number): string;
 /**
  * Whether an ID carries its domain (`628123456789@c.us`), as against a bare number or
@@ -82,6 +95,14 @@ export declare function textLength(text: string): number;
 export declare function assertStoredName(ctx: IExecuteFunctions, name: string, label: string, max: number, itemIndex: number): string;
 /** The remedy an update route offers for a field with no value. */
 export declare const LEAVE_UNCHANGED = "Remove it from the fields to leave it unchanged.";
+/** The remedy a create route offers for a field with no value. */
+export declare const LEAVE_UNSET = "Remove it from the fields to leave it unset.";
+/**
+ * Refuses an expression that found nothing where the field left empty means something
+ * else. A real null, such as an empty database column, still reads as empty, and so
+ * does a real '' from a whole-value block. `stored` is the raw parameter.
+ */
+export declare function assertResolved(ctx: Pick<IExecuteFunctions, 'getNode'>, value: unknown, stored: unknown, label: string, remedy: string, itemIndex?: number): void;
 /**
  * Refuses a collection field that was added but holds no value. A key appears in an
  * n8n collection only once its option is added, so undefined or null there comes from
@@ -89,8 +110,9 @@ export declare const LEAVE_UNCHANGED = "Remove it from the fields to leave it un
  * editor, which n8n stores as null. Dropping the key reported a change that never
  * happened as a success. `remedy` says what to do instead, which depends on the route:
  * leaving a field out keeps it on an update but clears it on a whole-record write.
+ * With `stored`, the raw collection, a template that rendered blank is refused too.
  */
-export declare function assertFieldsResolved(ctx: IExecuteFunctions, fields: IDataObject, labels: Record<string, string>, remedy: string, itemIndex: number): void;
+export declare function assertFieldsResolved(ctx: IExecuteFunctions, fields: IDataObject, labels: Record<string, string>, remedy: string, itemIndex: number, stored?: unknown): void;
 /**
  * Turns a `collection` parameter into a query object.
  *

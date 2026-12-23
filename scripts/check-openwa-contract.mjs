@@ -34,6 +34,9 @@ const paths = [
   'src/modules/message/album-partial-send.error.ts',
   'src/engine/interfaces/whatsapp-engine.interface.ts',
   'src/modules/message/entities/send-idempotency-key.entity.ts',
+  'src/modules/webhook/webhook.controller.ts',
+  'src/modules/webhook/utils/deliver-once.ts',
+  'src/modules/webhook/filters/filter-types.ts',
 ];
 
 function decorators(node) {
@@ -102,14 +105,32 @@ function stringArray(source, name) {
   });
 }
 
-function dtoFields(source, name, constants = {}, selected, allowedValidators) {
-  const validators = allowedValidators ?? [
-    'IsOptional', 'IsString', 'IsArray', 'IsObject', 'IsInt', 'MinLength', 'MaxLength', 'ArrayMinSize',
-    'ArrayMaxSize', 'Min', 'Max', 'IsNotEmpty', 'IsIn', 'NoNulCharacter', 'Matches', 'IsMediaUrl',
-  ];
+const VALIDATORS = [
+  'IsOptional', 'IsString', 'IsArray', 'IsObject', 'IsInt', 'MinLength', 'MaxLength', 'ArrayMinSize',
+  'ArrayMaxSize', 'Min', 'Max', 'IsNotEmpty', 'IsIn', 'NoNulCharacter', 'Matches', 'IsMediaUrl', 'MaxCodePoints',
+  'Validate',
+];
+/** Decorators dtoFields may leave out of a field. One named nowhere is a new rule upstream, and is refused. */
+const UNCOMPARED = [
+  'ApiProperty', 'ApiPropertyOptional', 'ArrayUnique', 'IsBoolean', 'IsDateString', 'IsEnum', 'IsHeaderMap',
+  'IsNumber', 'IsUrl', 'IsValidWebhookFilters', 'ToStrictArray', 'ToStrictBoolean', 'ToStrictNumber',
+  'ToStrictString', 'Type', 'ValidateIf', 'ValidateNested',
+];
+
+function dtoFields(source, name, constants = {}, selected, validators = VALIDATORS) {
+  const fields = declaration(source, name).members.filter(ts.isPropertyDeclaration)
+    .filter((field) => !selected || selected.includes(field.name.getText()));
+  for (const field of fields) {
+    for (const { expression: d } of ts.getDecorators(field) ?? []) {
+      const decorator = (ts.isCallExpression(d) ? d.expression : d).getText();
+      assert(
+        [...VALIDATORS, ...UNCOMPARED].includes(decorator),
+        `Unknown decorator ${decorator} on ${name}.${field.name.getText()}`,
+      );
+    }
+  }
   return Object.fromEntries(
-    declaration(source, name).members.filter(ts.isPropertyDeclaration)
-      .filter((field) => !selected || selected.includes(field.name.getText()))
+    fields
       .map((field) => [field.name.getText(), Object.fromEntries(
         (ts.getDecorators(field) ?? []).map((d) => d.expression)
           .filter((d) => ts.isCallExpression(d) && validators.includes(d.expression.getText()))
@@ -266,6 +287,16 @@ function methodQueries(source, className, methodName) {
         .map((d) => d.args[0]),
     )
     .sort();
+}
+
+/** Every string literal in the source that `pick` accepts, sorted and without repeats. */
+function stringLiterals(source, pick) {
+  const found = new Set();
+  (function visit(node) {
+    if (ts.isStringLiteral(node) && pick(node)) found.add(node.text);
+    ts.forEachChild(node, visit);
+  })(source);
+  return [...found].sort();
 }
 
 function conflictExceptionContract(source, className) {
@@ -459,6 +490,9 @@ try {
     albumPartialSendError,
     whatsappEngineInterface,
     sendIdempotencyKeyEntity,
+    sessionWebhooks,
+    deliverOnce,
+    filterTypes,
   ] = sources;
   const capabilityEnum = apiKeyPermissions.statements.find(
     (node) => ts.isEnumDeclaration(node) && node.name.text === 'ApiKeyCapability',
@@ -489,6 +523,16 @@ try {
   const apiKeyListLimits = listLimits('CreateApiKeyDto');
   assert.deepEqual(apiKeyListLimits, listLimits('UpdateApiKeyDto'));
   const webhookEvents = stringArray(webhook, 'WEBHOOK_EVENTS').sort();
+  // A reserved event is accepted and never sent, so a Trigger that offers one would wait for nothing.
+  assert.deepEqual(stringArray(webhook, 'WEBHOOK_RESERVED_EVENTS'), [], 'Reserved webhook events');
+  for (const name of ['CreateWebhookDto', 'UpdateWebhookDto']) {
+    const events = declaration(webhook, name).members.find((m) => m.name?.getText() === 'events');
+    assert.equal(
+      decorators(events).find((d) => d.name === 'IsIn')?.args[0],
+      "[...WEBHOOK_EVENTS, '*']",
+      `Unexpected values of ${name}.events`,
+    );
+  }
   const webhookEventValidators = ['IsArray', 'ArrayMinSize', 'ArrayMaxSize'];
   const createEventsBounds = dtoFields(
     webhook,
@@ -549,7 +593,6 @@ try {
   );
   const partialSendCodeNode = initializer(albumPartialSendError, 'ALBUM_PARTIALLY_SENT');
   assert(ts.isStringLiteral(partialSendCodeNode), 'Missing ALBUM_PARTIALLY_SENT code');
-  route(message, 'MessageController', 'sendText', 'Body', 'SendTextMessageDto');
   const messageController = declaration(message, 'MessageController');
   const statusControllerDecl = declaration(statusController, 'StatusController');
   const webhookController = declaration(webhooksList, 'WebhooksListController');
@@ -571,6 +614,33 @@ try {
     apiKeyValidate: route(authValidate, 'AuthValidateController', 'validate', []),
     webhookEvents,
     webhookEventsBounds: createEventsBounds,
+    // What the Trigger itself registers, reads, removes and verifies.
+    triggerWebhook: {
+      ...Object.fromEntries(
+        [
+          ['create', 'Body', 'CreateWebhookDto'],
+          ['findBySession', ['sessionId']],
+          ['findOne', ['sessionId', 'id']],
+          ['delete', ['sessionId', 'id']],
+        ].map(([name, params, dto]) => [
+          name,
+          route(sessionWebhooks, 'WebhookController', name, params, dto, { includeCapabilities: true }),
+        ]),
+      ),
+      fields: dtoFields(
+        webhook,
+        'CreateWebhookDto',
+        {},
+        ['url', 'secret', 'headers', 'filters', 'retryCount'],
+        ['MinLength', 'MaxCodePoints', 'Min', 'Max'],
+      ),
+      signing: stringLiterals(deliverOnce, (n) => /^(X-OpenWA-|sha\d)/.test(n.text)),
+      filterFields: stringLiterals(
+        filterTypes,
+        (n) => ts.isPropertyAssignment(n.parent) && n.parent.name.getText() === 'field',
+      ),
+      filterConditions: validationArgument(initializer(filterTypes, 'MAX_CONDITIONS')),
+    },
     messageListPath: messagePath,
     messageListQueries: list.parameters
       .flatMap((p) =>
@@ -589,6 +659,17 @@ try {
       'UQ_send_idempotency_keys_session_apikey_key',
       ['sessionId', 'apiKeyId', 'idempotencyKey'],
     ),
+    messageWriteRoles: Object.fromEntries(
+      methods
+        .map(decorators)
+        .filter((found) => found.some((d) => d.name === 'Post'))
+        .map((found) => [
+          found.find((d) => d.name === 'Post').args[0],
+          found.find((d) => d.name === 'RequireRole')?.args[0] ?? null,
+        ])
+        .sort(([a], [b]) => a.localeCompare(b)),
+    ),
+    sendText: route(message, 'MessageController', 'sendText', 'Body', 'SendTextMessageDto'),
     sendTemplate: route(message, 'MessageController', 'sendTemplate', 'Body', 'SendTemplateMessageDto', {
       includeChatScope: true,
       includeIdempotent: true,

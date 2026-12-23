@@ -4,13 +4,13 @@ import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import {
   assertFieldsResolved,
   assertListResolved,
+  assertResolved,
   LEAVE_UNCHANGED,
   toQueryParams,
   toStringList,
   asText,
   textLength,
   inviteCodeFrom,
-  isTemplateExpression,
   readIdempotencyKeyHeader,
 } from './params';
 import { assertImageMedia, resolveMediaSource, type MediaParamNames } from '../media';
@@ -275,17 +275,15 @@ export async function buildGroupRequest(
       // expression whose missing fields rendered to whitespace alone. A real null,
       // such as an empty database column, still clears it, as it did in 1.0.1.
       const rawDescription = this.getNodeParameter('groupDescription', itemIndex, '');
+      assertResolved(
+        this,
+        rawDescription,
+        this.getNode().parameters.groupDescription,
+        'Description',
+        'To clear the description, leave the field empty.',
+        itemIndex,
+      );
       const description = asText(rawDescription, 'Description');
-      if (
-        rawDescription === undefined ||
-        (!description && isTemplateExpression(this.getNode().parameters.groupDescription))
-      ) {
-        throw new NodeOperationError(
-          this.getNode(),
-          'Description resolved to nothing. To clear the description, leave the field empty.',
-          { itemIndex },
-        );
-      }
       if (textLength(description) > MAX_DESCRIPTION_LENGTH) {
         throw new NodeOperationError(
           this.getNode(),
@@ -311,17 +309,15 @@ export async function buildGroupRequest(
           { itemIndex },
         );
       }
+      assertResolved(
+        this,
+        rawLabel,
+        this.getNode().parameters.groupMemberLabel,
+        'Member label',
+        'To clear the member label, leave the field empty.',
+        itemIndex,
+      );
       const label = asText(rawLabel, 'Member label');
-      if (
-        rawLabel === undefined ||
-        (!label && isTemplateExpression(this.getNode().parameters.groupMemberLabel))
-      ) {
-        throw new NodeOperationError(
-          this.getNode(),
-          'Member label resolved to nothing. To clear the member label, leave the field empty.',
-          { itemIndex },
-        );
-      }
       // GroupMemberLabelDto caps the label in UTF-16 code units (.length), not Unicode
       // code points, because Baileys slices with .slice(0, 30) and an astral emoji takes two.
       if (label.length > MAX_MEMBER_LABEL_LENGTH) {

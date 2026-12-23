@@ -28,7 +28,7 @@ export const WEBHOOK_EVENT_OPTIONS: INodeProperties['options'] = [
     name: 'Call Missed',
     value: 'call.missed',
     description:
-      'Triggers when an incoming call goes unanswered. Baileys only — whatsapp-web.js sees the ring but never its outcome.',
+      'Triggers when an incoming call rings until WhatsApp gives up. A caller who hangs up first produces no outcome event: start from Call Received and wait for one of the three outcomes. Baileys only: whatsapp-web.js sees the ring but never its outcome.',
   },
   {
     name: 'Call Received',
@@ -73,7 +73,8 @@ export const WEBHOOK_EVENT_OPTIONS: INodeProperties['options'] = [
   {
     name: 'Group Update',
     value: 'group.update',
-    description: "Triggers when a group's metadata or participant roster changes",
+    description:
+      "Triggers when a group's subject, description, or its settings for who may send or edit its info change. Joins and leaves arrive as Group Join and Group Leave; a promotion or demotion raises no event.",
   },
   {
     name: 'Message Ack',
@@ -88,7 +89,8 @@ export const WEBHOOK_EVENT_OPTIONS: INodeProperties['options'] = [
   {
     name: 'Message Failed',
     value: 'message.failed',
-    description: 'Triggers when a message fails to send',
+    description:
+      'Triggers when WhatsApp reports that a message already sent has failed. A send the server refuses answers with an error instead, and a failed Send Bulk item shows in Get Batch Status.',
   },
   {
     name: 'Message Reaction',

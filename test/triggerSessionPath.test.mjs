@@ -25,7 +25,7 @@ function makeCtx({ sessionId, storedSessionId, webhookId = 'w1', configHash } = 
   const ctx = {
     getWorkflowStaticData: () => staticData,
     getCredentials: async () => ({ serverUrl: BASE }),
-    getNode: () => ({ id: 'node-1', name: 'OpenWA Trigger' }),
+    getNode: () => ({ id: 'node-1', name: 'OpenWA Trigger', parameters: {} }),
     getNodeParameter: (name, fallback) => (name in params ? params[name] : fallback),
     getNodeWebhookUrl: () => WEBHOOK_URL,
     helpers: {

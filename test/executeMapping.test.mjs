@@ -612,7 +612,7 @@ const mappingCases = [
     { chatId: '1@c.us', base64: IMG_B64, mimetype: 'image/png' },
   ],
   [
-    'message/sendImage from binary without a mime type falls back to octet-stream',
+    'message/sendImage from binary without a mime type is labelled as a photo',
     {
       resource: 'message',
       operation: 'sendImage',
@@ -623,7 +623,7 @@ const mappingCases = [
     },
     'POST',
     `${BASE}/api/sessions/abc-123/messages/send-image`,
-    { chatId: '1@c.us', base64: IMG_B64, mimetype: 'application/octet-stream' },
+    { chatId: '1@c.us', base64: IMG_B64, mimetype: 'image/jpeg' },
     { binary: { mimeType: '' } },
   ],
 
@@ -658,7 +658,7 @@ const mappingCases = [
     { chatId: '1@c.us', base64: 'QkFTRTY0', mimetype: 'video/mp4' },
   ],
   [
-    'message/sendVideo from binary without a mime type falls back to octet-stream',
+    'message/sendVideo from binary without a mime type is labelled as a video',
     {
       resource: 'message',
       operation: 'sendVideo',
@@ -669,7 +669,7 @@ const mappingCases = [
     },
     'POST',
     `${BASE}/api/sessions/abc-123/messages/send-video`,
-    { chatId: '1@c.us', base64: IMG_B64, mimetype: 'application/octet-stream' },
+    { chatId: '1@c.us', base64: IMG_B64, mimetype: 'video/mp4' },
     { binary: { mimeType: '' } },
   ],
 
@@ -825,7 +825,7 @@ const mappingCases = [
     { chatId: '1@c.us', base64: 'QkFTRTY0', mimetype: 'audio/mpeg' },
   ],
   [
-    'message/sendAudio from binary without a mime type falls back to ogg/opus',
+    'message/sendAudio from binary without a mime type is labelled as audio',
     {
       resource: 'message',
       operation: 'sendAudio',
@@ -836,7 +836,7 @@ const mappingCases = [
     },
     'POST',
     `${BASE}/api/sessions/abc-123/messages/send-audio`,
-    { chatId: '1@c.us', base64: IMG_B64, mimetype: 'audio/ogg; codecs=opus' },
+    { chatId: '1@c.us', base64: IMG_B64, mimetype: 'audio/mpeg' },
     { binary: { mimeType: '' } },
   ],
 
@@ -6183,14 +6183,83 @@ for (const [cap, expected] of [[-1, null], [0, 0], [20, 20], ['5', 5]]) {
   });
 }
 
-for (const choice of [true, false]) {
-  test(`session/updateConfig reads a Link Preview of ${choice} from an expression as ${choice}`, async () => {
+// n8n hands a boolean from an expression over as itself, and one from a template, a sheet or a variable as text.
+for (const [choice, expected] of [[true, true], [false, false], ['true', true], ['FALSE', false], ['No', false]]) {
+  test(`session/updateConfig reads a Link Preview of ${JSON.stringify(choice)} from an expression as ${expected}`, async () => {
     const { ctx } = await run({ resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { linkPreview: choice } });
-    assert.deepEqual(singleCall(ctx).options.body, { linkPreview: choice });
+    assert.deepEqual(singleCall(ctx).options.body, { linkPreview: expected });
   });
 }
 
-for (const choice of ['maybe', '', 'true', 'toString', 1]) {
+const PREVIEW_SENDS = {
+  sendText: { message: 'see https://example.com' },
+  sendTemplate: { sendTemplateName: 'welcome' },
+};
+for (const [operation, fields] of Object.entries(PREVIEW_SENDS)) {
+  const sendWith = (linkPreview) => ({ resource: 'message', operation, sessionId: 'abc-123', chatId: '1@c.us', ...fields, linkPreview });
+  for (const [choice, expected] of [[true, true], [false, false], ['false', false], ['NO', false], ['default', undefined], ['', undefined], [null, undefined], [undefined, undefined]]) {
+    test(`message/${operation} reads a Link Preview of ${JSON.stringify(choice)} as ${expected ?? 'the engine default'}`, async () => {
+      const { ctx } = await run(sendWith(choice));
+      assert.equal(singleCall(ctx).options.body.linkPreview, expected);
+    });
+  }
+  test(`message/${operation} refuses a Link Preview it cannot read instead of building the card`, async () => {
+    const ctx = makeCtx({ params: sendWith('maybe') });
+    await assert.rejects(() => new OpenWa().execute.call(ctx), /Link Preview must be Engine Default, Generate a Preview or No Preview/);
+    assert.equal(ctx.calls.length, 0);
+  });
+}
+
+// A download whose host names no type arrives as application/octet-stream. The operation says what the file is.
+const TYPED_BY_OPERATION = [
+  ['message', 'sendImage', 'image', { chatId: '1@c.us' }, 'image/jpeg'],
+  ['message', 'sendVideo', 'video', { chatId: '1@c.us' }, 'video/mp4'],
+  ['message', 'sendAudio', 'audio', { chatId: '1@c.us' }, 'audio/mpeg'],
+  ['message', 'sendAudio', 'audio', { chatId: '1@c.us', sendAsVoiceNote: true }, 'audio/ogg; codecs=opus'],
+  ['message', 'sendSticker', 'sticker', { chatId: '1@c.us' }, 'image/webp'],
+  ['message', 'sendDocument', 'document', { chatId: '1@c.us', filename: 'a.bin' }, 'application/octet-stream'],
+  ['status', 'sendImage', 'statusImage', {}, 'image/jpeg', 'image'],
+  ['status', 'sendVideo', 'statusVideo', {}, 'video/mp4', 'video'],
+  ['status', 'sendVoice', 'statusVoice', {}, 'audio/ogg; codecs=opus', 'audio'],
+];
+for (const [resource, operation, prefix, extra, expected, nested] of TYPED_BY_OPERATION) {
+  for (const mimeType of ['application/octet-stream', 'binary/octet-stream']) {
+    test(`${resource}/${operation} ${JSON.stringify(extra)} labels a binary item typed ${mimeType} as ${expected}`, async () => {
+      const { ctx } = await run(
+        { resource, operation, sessionId: 'abc-123', [`${prefix}Source`]: 'binary', [`${prefix}BinaryProperty`]: 'data', ...extra },
+        { binary: { mimeType } },
+      );
+      const body = singleCall(ctx).options.body;
+      assert.equal((nested ? body[nested] : body).mimetype, expected);
+    });
+  }
+}
+
+// n8n reads the bytes of a voice note saved with Get Media and calls it audio/opus.
+for (const extra of [{}, { sendAsVoiceNote: true }]) {
+  test(`message/sendAudio ${JSON.stringify(extra)} sends an item typed audio/opus as Ogg Opus`, async () => {
+    const { ctx } = await run(
+      { resource: 'message', operation: 'sendAudio', sessionId: 'abc-123', chatId: '1@c.us', audioSource: 'binary', audioBinaryProperty: 'data', ...extra },
+      { binary: { mimeType: 'audio/opus' } },
+    );
+    assert.equal(singleCall(ctx).options.body.mimetype, 'audio/ogg; codecs=opus');
+  });
+}
+
+for (const operation of ['create', 'update']) {
+  for (const [name, reason] of [['n8', /at least 3 characters/], ['x'.repeat(101), /cannot exceed 100 characters/]]) {
+    test(`apiKey/${operation} refuses a name of ${name.length} characters by name`, async () => {
+      const params = operation === 'create'
+        ? { resource: 'apiKey', operation, keyName: name }
+        : { resource: 'apiKey', operation, keyId: 'k1', keyFields: { name } };
+      const ctx = makeCtx({ params });
+      await assert.rejects(() => new OpenWa().execute.call(ctx), reason);
+      assert.equal(ctx.calls.length, 0);
+    });
+  }
+}
+
+for (const choice of ['maybe', '', 'on', 'toString', 1]) {
   test(`session/updateConfig refuses a Link Preview of ${JSON.stringify(choice)} instead of clearing the setting`, async () => {
     const ctx = makeCtx({ params: { resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { linkPreview: choice } } });
     await assert.rejects(() => new OpenWa().execute.call(ctx), /Link Preview must be Engine Default, Generate a Preview or No Preview/);
@@ -6368,7 +6437,7 @@ for (const [label, response, method, expected] of [
 for (const value of [Number.NaN, Number.POSITIVE_INFINITY]) {
   test(`apiKey/create reads an Expires At expression that resolved to ${value} as an invalid date, not as blank`, async () => {
     const ctx = makeCtx({
-      params: { resource: 'apiKey', operation: 'create', keyName: 'k', keyFields: { expiresAt: value } },
+      params: { resource: 'apiKey', operation: 'create', keyName: 'key', keyFields: { expiresAt: value } },
       nodeParameters: { keyFields: { expiresAt: '={{ $json.value }}' } },
     });
     await assert.rejects(() => new OpenWa().execute.call(ctx), /Expiry date is not a valid date/);

@@ -77,7 +77,7 @@ async function buildApiKeyRequest(operation, itemIndex) {
         delete fields.name;
         delete fields.clearDeniedPermissions;
         const body = {
-            name: (0, params_1.requireText)(this, 'keyName', 'API key name', itemIndex),
+            name: checkedKeyName(this, (0, params_1.requireText)(this, 'keyName', 'API key name', itemIndex), itemIndex),
             ...collectApiKeyFields.call(this, fields, 'Give it a value, or remove it from the fields to create the key without it.', itemIndex),
         };
         return { endpoint: base, method: 'POST', body };
@@ -100,6 +100,16 @@ async function buildApiKeyRequest(operation, itemIndex) {
         default:
             return null;
     }
+}
+/** The gateway takes a key name of 3 to 100 characters, and in production its 400 does not say so. */
+function checkedKeyName(ctx, name, itemIndex) {
+    const length = [...name].length;
+    if (length < 3 || length > 100) {
+        throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), length < 3
+            ? 'API key name must have at least 3 characters'
+            : 'API key name cannot exceed 100 characters', { itemIndex });
+    }
+    return name;
 }
 /**
  * Maps the shared optional-fields collection onto the DTO. The three list fields
@@ -149,7 +159,7 @@ function collectApiKeyFields(fields, remedy, itemIndex) {
     // never happened as a success.
     const name = (0, params_1.optionalNonBlank)(this, fields.name, 'Name', itemIndex);
     if (name !== undefined) {
-        body.name = name;
+        body.name = checkedKeyName(this, name, itemIndex);
     }
     const role = (0, params_1.asText)(fields.role, 'Role');
     if (role) {

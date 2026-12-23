@@ -225,10 +225,17 @@ function upstreamSources() {
         @IsOptional() @IsInt() @Min(1) @Max(500) limit?: number;
       }
       export class CreateWebhookDto {
-        @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1) events?: string[];
+        @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1)
+        @IsIn([...WEBHOOK_EVENTS, '*'], { each: true }) events?: string[];
+        @MaxCodePoints(2048) url!: string;
+        @IsOptional() @MinLength(16) @MaxCodePoints(255) secret?: string;
+        @IsOptional() headers?: Record<string, string>;
+        @IsOptional() filters?: WebhookFilters | null;
+        @IsOptional() @Min(0) @Max(5) retryCount?: number;
       }
       export class UpdateWebhookDto {
-        @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1) events?: string[];
+        @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1)
+        @IsIn([...WEBHOOK_EVENTS, '*'], { each: true }) events?: string[];
       }`,
     'src/modules/message/message.controller.ts': `
       @Controller('sessions/:sessionId/messages')
@@ -236,7 +243,7 @@ function upstreamSources() {
         @Get() getMessages(${contract.messageListQueries.map((q, i) => `@Query('${q}') q${i}?: string`).join(',')}) {}
         @ChatScoped('fenced') @Get(':chatId/:messageId/receipts')
         getReceipts(@Param('sessionId') sessionId: string, @Param('chatId') chatId: string, @Param('messageId') messageId: string) {}
-        ${contract.idempotentSendPaths.map((p, i) => {
+        ${Object.entries(contract.messageWriteRoles).map(([p, role], i) => {
           const method =
             p === 'send-text'
               ? 'sendText'
@@ -255,11 +262,12 @@ function upstreamSources() {
                   : '';
           const extra =
             p === 'send-album'
-              ? "@ChatScoped('fenced') @RequireRole(ApiKeyRole.OPERATOR) "
+              ? "@ChatScoped('fenced') "
               : p === 'send-template'
-                ? "@ChatScoped('fenced') @Capability(ApiKeyCapability.MESSAGES_SEND, ApiKeyCapability.TEMPLATES_READ) @RequireRole(ApiKeyRole.OPERATOR) "
+                ? "@ChatScoped('fenced') @Capability(ApiKeyCapability.MESSAGES_SEND, ApiKeyCapability.TEMPLATES_READ) "
                 : '';
-          return `${extra}@Post('${p}') @IdempotentSend() ${method}(${parameter}) {}`;
+          const once = contract.idempotentSendPaths.includes(p) ? ' @IdempotentSend()' : '';
+          return `${extra}@RequireRole(${role}) @Post('${p}')${once} ${method}(${parameter}) {}`;
         }).join('\n')}
       }`,
     'src/modules/message/entities/send-idempotency-key.entity.ts': `
@@ -270,6 +278,29 @@ function upstreamSources() {
         @Column({ default: '' }) apiKeyId!: string;
         @Column() idempotencyKey!: string;
       }`,
+    'src/modules/webhook/webhook.controller.ts': `
+      @Controller('sessions/:sessionId/webhooks')
+      export class WebhookController {
+        @Capability(ApiKeyCapability.WEBHOOKS_WRITE, ApiKeyCapability.MESSAGES_READ)
+        @Post() @RequireRole(ApiKeyRole.OPERATOR)
+        create(@Param('sessionId') sessionId: string, @Body() dto: CreateWebhookDto) {}
+        @Capability(ApiKeyCapability.WEBHOOKS_READ) @Get() @RequireRole(ApiKeyRole.OPERATOR)
+        findBySession(@Param('sessionId') sessionId: string) {}
+        @Capability(ApiKeyCapability.WEBHOOKS_READ) @Get(':id') @RequireRole(ApiKeyRole.OPERATOR)
+        findOne(@Param('sessionId') sessionId: string, @Param('id') id: string) {}
+        @Capability(ApiKeyCapability.WEBHOOKS_WRITE) @Delete(':id') @RequireRole(ApiKeyRole.OPERATOR)
+        delete(@Param('sessionId') sessionId: string, @Param('id') id: string) {}
+      }`,
+    'src/modules/webhook/utils/deliver-once.ts': `
+      const sign = (body: string, secret: string) => createHmac('sha256', secret).update(body).digest('hex');
+      const headers = {
+        ${contract.triggerWebhook.signing.filter((name) => name.startsWith('X-')).map((name) => `'${name}': ''`).join(',')}
+      };`,
+    'src/modules/webhook/filters/filter-types.ts': `
+      export const MAX_CONDITIONS = ${contract.triggerWebhook.filterConditions};
+      export const FILTER_FIELDS = { message: [
+        ${contract.triggerWebhook.filterFields.map((field) => `{ field: '${field}', kind: 'id' }`).join(',')}
+      ] };`,
     'src/modules/webhook/webhooks-list.controller.ts': `
       @Controller('webhooks')
       export class WebhooksListController {
@@ -653,6 +684,10 @@ for (const [label, file, before, after] of [
   ['bulk message max size', 'src/modules/message/dto/bulk-message.dto.ts', 'BULK_MESSAGES_MAX = 100', 'BULK_MESSAGES_MAX = 50'],
   ['webhook create events max size', 'src/modules/webhook/dto/webhook.dto.ts', 'export class CreateWebhookDto {\n        @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1)', 'export class CreateWebhookDto {\n        @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length)'],
   ['webhook update events max size', 'src/modules/webhook/dto/webhook.dto.ts', 'export class UpdateWebhookDto {\n        @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1)', 'export class UpdateWebhookDto {\n        @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length)'],
+  ['webhook create events wildcard', 'src/modules/webhook/dto/webhook.dto.ts', "(WEBHOOK_EVENTS.length + 1)\n        @IsIn([...WEBHOOK_EVENTS, '*'], { each: true }) events?: string[];\n        @MaxCodePoints", "(WEBHOOK_EVENTS.length + 1)\n        @IsIn(WEBHOOK_EVENTS, { each: true }) events?: string[];\n        @MaxCodePoints"],
+  ['webhook reserved event', 'src/modules/webhook/dto/webhook.dto.ts', 'WEBHOOK_RESERVED_EVENTS = []', "WEBHOOK_RESERVED_EVENTS = ['group.leave']"],
+  ['album item type length', 'src/modules/message/dto/send-message.dto.ts', '@IsString() mimetype?: string;', '@IsString() @MaxCodePoints(20) mimetype?: string;'],
+  ['search query rule', 'src/modules/search/dto/search-query.dto.ts', '@NoNulCharacter() q!: string;', '@NoNulCharacter() @Validate(IsOneWord) q!: string;'],
   ['member label method', 'src/modules/group/group.controller.ts', "@Put(':groupId/member-label')", "@Post(':groupId/member-label')"],
   ['member label path', 'src/modules/group/group.controller.ts', ':groupId/member-label', ':groupId/label'],
   ['member label permission', 'src/modules/group/group.controller.ts', 'ApiKeyRole.OPERATOR', 'ApiKeyRole.ADMIN'],
@@ -669,6 +704,9 @@ for (const [label, file, before, after] of [
   ['search query field', 'src/modules/search/dto/search-query.dto.ts', 'match?: SearchMatch;', ''],
   ['search query validation', 'src/modules/search/search.controller.ts', '@Query() dto: SearchQueryDto', '@Query() dto: unknown'],
   ['search query extraction', 'src/modules/search/search.controller.ts', '@Query() dto: SearchQueryDto', "@Query('q') dto: SearchQueryDto"],
+  ['send text role', 'src/modules/message/message.controller.ts', "@RequireRole(ApiKeyRole.OPERATOR) @Post('send-text')", "@RequireRole(ApiKeyRole.ADMIN) @Post('send-text')"],
+  ['send image role', 'src/modules/message/message.controller.ts', "@RequireRole(ApiKeyRole.OPERATOR) @Post('send-image')", "@RequireRole(ApiKeyRole.ADMIN) @Post('send-image')"],
+  ['validator the checker does not know', 'src/modules/webhook/dto/webhook.dto.ts', '@MinLength(1) @MaxLength(128) sessionId?: string;', '@IsUUID() @MinLength(1) @MaxLength(128) sessionId?: string;'],
   ['send text body extraction', 'src/modules/message/message.controller.ts', '@Body() dto: SendTextMessageDto', "@Body('payload') dto: SendTextMessageDto"],
   ['send text body validation', 'src/modules/message/message.controller.ts', '@Body() dto: SendTextMessageDto', '@Body() dto: unknown'],
   ['event catalog', 'src/modules/webhook/dto/webhook.dto.ts', '"event.response",', ''],
@@ -703,6 +741,15 @@ for (const [label, file, before, after] of [
     "@Controller('webhooks')",
     "@Controller('other')",
   ],
+  ['session webhook route prefix', 'src/modules/webhook/webhook.controller.ts', "@Controller('sessions/:sessionId/webhooks')", "@Controller('sessions/:sessionId/hooks')"],
+  ['webhook create role', 'src/modules/webhook/webhook.controller.ts', '@Post() @RequireRole(ApiKeyRole.OPERATOR)', '@Post() @RequireRole(ApiKeyRole.ADMIN)'],
+  ['webhook create capabilities', 'src/modules/webhook/webhook.controller.ts', 'ApiKeyCapability.MESSAGES_READ)', 'ApiKeyCapability.MESSAGES_READ, ApiKeyCapability.INFRA_READ)'],
+  ['webhook secret floor', 'src/modules/webhook/dto/webhook.dto.ts', '@MinLength(16)', '@MinLength(32)'],
+  ['webhook secret name', 'src/modules/webhook/dto/webhook.dto.ts', 'secret?: string;', 'signingSecret?: string;'],
+  ['webhook signature header', 'src/modules/webhook/utils/deliver-once.ts', 'X-OpenWA-Signature', 'X-Gateway-Signature'],
+  ['webhook signature algorithm', 'src/modules/webhook/utils/deliver-once.ts', 'sha256', 'sha512'],
+  ['webhook filter field', 'src/modules/webhook/filters/filter-types.ts', "field: 'chatId'", "field: 'conversation'"],
+  ['webhook filter condition cap', 'src/modules/webhook/filters/filter-types.ts', 'MAX_CONDITIONS = 20', 'MAX_CONDITIONS = 5'],
   ['redrive array type', 'src/modules/webhook/dto/webhook.dto.ts', '@IsArray()', ''],
   ['redrive integer type', 'src/modules/webhook/dto/webhook.dto.ts', '@IsInt()', ''],
   ['redrive string type', 'src/modules/webhook/dto/webhook.dto.ts', '@IsString()', ''],

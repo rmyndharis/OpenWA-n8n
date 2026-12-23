@@ -3,11 +3,17 @@ import { NodeOperationError } from 'n8n-workflow';
 import { parseJsonParam } from '../../shared/jsonParam';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import { MAX_WEBHOOK_EVENTS, normalizeWebhookEvents } from '../../shared/webhookEvents';
-import { normalizeWebhookSecret, webhookSecretProblem } from '../../shared/webhookSecret';
+import {
+  isWebhookSecretMissing,
+  normalizeWebhookSecret,
+  WEBHOOK_SECRET_MISSING,
+  webhookSecretProblem,
+} from '../../shared/webhookSecret';
 import {
   asText,
   assertFieldsResolved,
   LEAVE_UNCHANGED,
+  LEAVE_UNSET,
   optionalNonBlank,
   toQueryParams,
   toStringList,
@@ -25,6 +31,19 @@ function parseJsonObject(node: INode, raw: unknown, label: string, itemIndex: nu
   } catch {
     throw new NodeOperationError(node, `${label} must be valid JSON`, { itemIndex });
   }
+}
+
+/**
+ * The fields that must hold a value once added. Filters and Headers keep 1.0.1's reading
+ * of a real null as none, like typed "null"; only undefined, an expression that found
+ * nothing, counts as missing for them.
+ */
+function fieldsNeedingValue(fields: Record<string, unknown>): IDataObject {
+  return Object.fromEntries(
+    Object.entries(fields as IDataObject).filter(
+      ([key, value]) => !(value === null && (key === 'filters' || key === 'headers')),
+    ),
+  );
 }
 
 /** The events of a registration: the selection itself, or the text an expression built. */
@@ -165,6 +184,9 @@ export async function buildWebhookRequest(
     const body: Record<string, unknown> = { url, events };
     const rawWebhookSecret: unknown = this.getNodeParameter('webhookSecret', itemIndex, '');
     assertSecretLength(this.getNode(), rawWebhookSecret, itemIndex);
+    if (isWebhookSecretMissing(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+      throw new NodeOperationError(this.getNode(), WEBHOOK_SECRET_MISSING, { itemIndex });
+    }
     const webhookSecret = normalizeWebhookSecret(rawWebhookSecret);
     if (webhookSecret !== undefined) {
       body.secret = webhookSecret;
@@ -175,6 +197,14 @@ export async function buildWebhookRequest(
       string,
       unknown
     >;
+    assertFieldsResolved(
+      this,
+      fieldsNeedingValue(createFields),
+      { filters: 'Filters', headers: 'Headers', retryCount: 'Retry Count' },
+      LEAVE_UNSET,
+      itemIndex,
+      this.getNode().parameters.webhookCreateFields,
+    );
     if (createFields.retryCount !== undefined) {
       body.retryCount = createFields.retryCount;
     }
@@ -215,16 +245,10 @@ export async function buildWebhookRequest(
     // Only forward the fields the user set — the server treats the PUT as a partial
     // update, so unspecified fields keep their current value.
     // A field with no value is refused before anything is read: the four scalar
-    // fields are NOT NULL columns that answer 500 to a null. Filters and Headers
-    // keep 1.0.1's reading of a real null as a clear, like typed "null"; only
-    // undefined, an expression that found nothing, is refused for them.
+    // fields are NOT NULL columns that answer 500 to a null.
     assertFieldsResolved(
       this,
-      Object.fromEntries(
-        Object.entries(updateFields as IDataObject).filter(
-          ([key, value]) => !(value === null && (key === 'filters' || key === 'headers')),
-        ),
-      ),
+      fieldsNeedingValue(updateFields),
       {
         active: 'Active',
         clearSecret: 'Clear Secret',
@@ -237,6 +261,7 @@ export async function buildWebhookRequest(
       },
       LEAVE_UNCHANGED,
       itemIndex,
+      this.getNode().parameters.updateFields,
     );
     for (const key of ['url', 'events', 'active', 'retryCount'] as const) {
       const value = updateFields[key];

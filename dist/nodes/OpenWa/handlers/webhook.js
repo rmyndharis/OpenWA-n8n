@@ -20,6 +20,14 @@ function parseJsonObject(node, raw, label, itemIndex) {
         throw new n8n_workflow_1.NodeOperationError(node, `${label} must be valid JSON`, { itemIndex });
     }
 }
+/**
+ * The fields that must hold a value once added. Filters and Headers keep 1.0.1's reading
+ * of a real null as none, like typed "null"; only undefined, an expression that found
+ * nothing, counts as missing for them.
+ */
+function fieldsNeedingValue(fields) {
+    return Object.fromEntries(Object.entries(fields).filter(([key, value]) => !(value === null && (key === 'filters' || key === 'headers'))));
+}
 /** The events of a registration: the selection itself, or the text an expression built. */
 function readEvents(node, raw, itemIndex) {
     const events = (0, webhookEvents_1.normalizeWebhookEvents)(raw);
@@ -114,6 +122,9 @@ async function buildWebhookRequest(operation, itemIndex) {
         const body = { url, events };
         const rawWebhookSecret = this.getNodeParameter('webhookSecret', itemIndex, '');
         assertSecretLength(this.getNode(), rawWebhookSecret, itemIndex);
+        if ((0, webhookSecret_1.isWebhookSecretMissing)(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), webhookSecret_1.WEBHOOK_SECRET_MISSING, { itemIndex });
+        }
         const webhookSecret = (0, webhookSecret_1.normalizeWebhookSecret)(rawWebhookSecret);
         if (webhookSecret !== undefined) {
             body.secret = webhookSecret;
@@ -121,6 +132,7 @@ async function buildWebhookRequest(operation, itemIndex) {
         // The same three optional fields the Update operation already exposes. Filters
         // are what let the gateway drop uninteresting events before they ever reach n8n.
         const createFields = this.getNodeParameter('webhookCreateFields', itemIndex, {});
+        (0, params_1.assertFieldsResolved)(this, fieldsNeedingValue(createFields), { filters: 'Filters', headers: 'Headers', retryCount: 'Retry Count' }, params_1.LEAVE_UNSET, itemIndex, this.getNode().parameters.webhookCreateFields);
         if (createFields.retryCount !== undefined) {
             body.retryCount = createFields.retryCount;
         }
@@ -150,10 +162,8 @@ async function buildWebhookRequest(operation, itemIndex) {
         // Only forward the fields the user set — the server treats the PUT as a partial
         // update, so unspecified fields keep their current value.
         // A field with no value is refused before anything is read: the four scalar
-        // fields are NOT NULL columns that answer 500 to a null. Filters and Headers
-        // keep 1.0.1's reading of a real null as a clear, like typed "null"; only
-        // undefined, an expression that found nothing, is refused for them.
-        (0, params_1.assertFieldsResolved)(this, Object.fromEntries(Object.entries(updateFields).filter(([key, value]) => !(value === null && (key === 'filters' || key === 'headers')))), {
+        // fields are NOT NULL columns that answer 500 to a null.
+        (0, params_1.assertFieldsResolved)(this, fieldsNeedingValue(updateFields), {
             active: 'Active',
             clearSecret: 'Clear Secret',
             events: 'Events',
@@ -162,7 +172,7 @@ async function buildWebhookRequest(operation, itemIndex) {
             retryCount: 'Retry Count',
             secret: 'Secret',
             url: 'URL',
-        }, params_1.LEAVE_UNCHANGED, itemIndex);
+        }, params_1.LEAVE_UNCHANGED, itemIndex, this.getNode().parameters.updateFields);
         for (const key of ['url', 'events', 'active', 'retryCount']) {
             const value = updateFields[key];
             if (value === undefined)

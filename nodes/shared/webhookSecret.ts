@@ -1,8 +1,8 @@
-import { textLength } from '../OpenWa/handlers/params';
+import { isTemplateExpression, textLength } from '../OpenWa/handlers/params';
 
 /**
  * Bounds the server places on an HMAC secret when registering a webhook.
- * Mirrors `@MinLength(16) @MaxLength(255)` on the core server's webhook-create
+ * Mirrors `@MinLength(16) @MaxCodePoints(255)` on the core server's webhook-create
  * DTO (server >= 0.20.0). The floor exists because a short key is brute-forcible
  * from one observed signature; the ceiling is the column width. The node enforces
  * both on rotation too, so an update cannot slip outside the range the server set
@@ -26,6 +26,23 @@ export function normalizeWebhookSecret(value: unknown): string | undefined {
     return value;
   }
   return undefined;
+}
+
+/** The activation or request error for a secret `isWebhookSecretMissing` reports. */
+export const WEBHOOK_SECRET_MISSING =
+  'Webhook secret resolved to nothing. For unsigned deliveries, leave the field empty.';
+
+/**
+ * Whether a secret was asked for and did not arrive: an expression that found nothing,
+ * such as a misspelled variable or an environment variable this process does not have,
+ * or one that yields no text. Read as "no secret", it would turn signing off on a webhook
+ * whose owner relies on it. An empty field means none, and so does a single expression
+ * that yields ''. `stored` is the raw parameter.
+ */
+export function isWebhookSecretMissing(value: unknown, stored: unknown): boolean {
+  return (
+    normalizeWebhookSecret(value) === undefined && (value !== '' || isTemplateExpression(stored))
+  );
 }
 
 /**
