@@ -225,7 +225,8 @@ function upstreamSources() {
         @IsOptional() @IsInt() @Min(1) @Max(500) limit?: number;
       }
       export class CreateWebhookDto {
-        @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1) events?: string[];
+        @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1)
+        @IsIn([...WEBHOOK_EVENTS, '*'], { each: true }) events?: string[];
         @MaxCodePoints(2048) url!: string;
         @IsOptional() @MinLength(16) @MaxCodePoints(255) secret?: string;
         @IsOptional() headers?: Record<string, string>;
@@ -233,7 +234,8 @@ function upstreamSources() {
         @IsOptional() @Min(0) @Max(5) retryCount?: number;
       }
       export class UpdateWebhookDto {
-        @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1) events?: string[];
+        @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1)
+        @IsIn([...WEBHOOK_EVENTS, '*'], { each: true }) events?: string[];
       }`,
     'src/modules/message/message.controller.ts': `
       @Controller('sessions/:sessionId/messages')
@@ -682,6 +684,10 @@ for (const [label, file, before, after] of [
   ['bulk message max size', 'src/modules/message/dto/bulk-message.dto.ts', 'BULK_MESSAGES_MAX = 100', 'BULK_MESSAGES_MAX = 50'],
   ['webhook create events max size', 'src/modules/webhook/dto/webhook.dto.ts', 'export class CreateWebhookDto {\n        @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1)', 'export class CreateWebhookDto {\n        @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length)'],
   ['webhook update events max size', 'src/modules/webhook/dto/webhook.dto.ts', 'export class UpdateWebhookDto {\n        @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1)', 'export class UpdateWebhookDto {\n        @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length)'],
+  ['webhook create events wildcard', 'src/modules/webhook/dto/webhook.dto.ts', "(WEBHOOK_EVENTS.length + 1)\n        @IsIn([...WEBHOOK_EVENTS, '*'], { each: true }) events?: string[];\n        @MaxCodePoints", "(WEBHOOK_EVENTS.length + 1)\n        @IsIn(WEBHOOK_EVENTS, { each: true }) events?: string[];\n        @MaxCodePoints"],
+  ['webhook reserved event', 'src/modules/webhook/dto/webhook.dto.ts', 'WEBHOOK_RESERVED_EVENTS = []', "WEBHOOK_RESERVED_EVENTS = ['group.leave']"],
+  ['album item type length', 'src/modules/message/dto/send-message.dto.ts', '@IsString() mimetype?: string;', '@IsString() @MaxCodePoints(20) mimetype?: string;'],
+  ['search query rule', 'src/modules/search/dto/search-query.dto.ts', '@NoNulCharacter() q!: string;', '@NoNulCharacter() @Validate(IsOneWord) q!: string;'],
   ['member label method', 'src/modules/group/group.controller.ts', "@Put(':groupId/member-label')", "@Post(':groupId/member-label')"],
   ['member label path', 'src/modules/group/group.controller.ts', ':groupId/member-label', ':groupId/label'],
   ['member label permission', 'src/modules/group/group.controller.ts', 'ApiKeyRole.OPERATOR', 'ApiKeyRole.ADMIN'],

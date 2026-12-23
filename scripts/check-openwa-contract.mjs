@@ -107,13 +107,14 @@ function stringArray(source, name) {
 
 const VALIDATORS = [
   'IsOptional', 'IsString', 'IsArray', 'IsObject', 'IsInt', 'MinLength', 'MaxLength', 'ArrayMinSize',
-  'ArrayMaxSize', 'Min', 'Max', 'IsNotEmpty', 'IsIn', 'NoNulCharacter', 'Matches', 'IsMediaUrl',
+  'ArrayMaxSize', 'Min', 'Max', 'IsNotEmpty', 'IsIn', 'NoNulCharacter', 'Matches', 'IsMediaUrl', 'MaxCodePoints',
+  'Validate',
 ];
 /** Decorators dtoFields may leave out of a field. One named nowhere is a new rule upstream, and is refused. */
 const UNCOMPARED = [
   'ApiProperty', 'ApiPropertyOptional', 'ArrayUnique', 'IsBoolean', 'IsDateString', 'IsEnum', 'IsHeaderMap',
-  'IsNumber', 'IsUrl', 'IsValidWebhookFilters', 'MaxCodePoints', 'ToStrictArray', 'ToStrictBoolean',
-  'ToStrictNumber', 'ToStrictString', 'Type', 'Validate', 'ValidateIf', 'ValidateNested',
+  'IsNumber', 'IsUrl', 'IsValidWebhookFilters', 'ToStrictArray', 'ToStrictBoolean', 'ToStrictNumber',
+  'ToStrictString', 'Type', 'ValidateIf', 'ValidateNested',
 ];
 
 function dtoFields(source, name, constants = {}, selected, validators = VALIDATORS) {
@@ -522,6 +523,16 @@ try {
   const apiKeyListLimits = listLimits('CreateApiKeyDto');
   assert.deepEqual(apiKeyListLimits, listLimits('UpdateApiKeyDto'));
   const webhookEvents = stringArray(webhook, 'WEBHOOK_EVENTS').sort();
+  // A reserved event is accepted and never sent, so a Trigger that offers one would wait for nothing.
+  assert.deepEqual(stringArray(webhook, 'WEBHOOK_RESERVED_EVENTS'), [], 'Reserved webhook events');
+  for (const name of ['CreateWebhookDto', 'UpdateWebhookDto']) {
+    const events = declaration(webhook, name).members.find((m) => m.name?.getText() === 'events');
+    assert.equal(
+      decorators(events).find((d) => d.name === 'IsIn')?.args[0],
+      "[...WEBHOOK_EVENTS, '*']",
+      `Unexpected values of ${name}.events`,
+    );
+  }
   const webhookEventValidators = ['IsArray', 'ArrayMinSize', 'ArrayMaxSize'];
   const createEventsBounds = dtoFields(
     webhook,
