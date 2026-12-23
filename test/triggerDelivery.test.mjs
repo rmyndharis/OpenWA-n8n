@@ -31,6 +31,9 @@ function makeCtx({
   readRawBody = 'missing',
   // The Webhook Secret as the workflow stores it, when it is not what it resolves to.
   storedSecret,
+  // n8n runs a production delivery in mode 'webhook' and a test one in 'manual'.
+  mode = 'webhook',
+  active = true,
 } = {}) {
   const logs = [];
   const responseCalls = [];
@@ -67,6 +70,8 @@ function makeCtx({
     getRequestObject: () => req,
     getResponseObject: () => res,
     getWorkflowStaticData: () => staticData,
+    getMode: () => mode,
+    getWorkflow: () => ({ id: 'w1', name: 'Auto-reply', active }),
     logger: {
       warn: (msg) => logs.push(['warn', msg]),
       debug: (msg) => logs.push(['debug', msg]),
@@ -85,6 +90,22 @@ test('an unsigned configuration passes the payload through', async () => {
   const { ctx } = makeCtx();
   const result = await deliver(ctx);
   assert.deepEqual(result.workflowData[0][0].json, BODY);
+});
+
+// n8n before 1.122 keeps the route of a workflow whose webhook it could not remove, and runs it.
+test('a delivery for a deactivated workflow is refused and starts no run', async () => {
+  for (const signatureHeader of [undefined, GOOD_SIG]) {
+    const secret = signatureHeader ? SECRET : '';
+    const { ctx, responseCalls } = makeCtx({ active: false, secret, rawBody: RAW, signatureHeader });
+    assert.deepEqual(await deliver(ctx), { noWebhookResponse: true });
+    assert.deepEqual(responseCalls[0], ['status', 404]);
+  }
+});
+
+test('a test delivery runs although the workflow is not active', async () => {
+  const { ctx, responseCalls } = makeCtx({ active: false, mode: 'manual' });
+  assert.deepEqual((await deliver(ctx)).workflowData[0][0].json, BODY);
+  assert.deepEqual(responseCalls, []);
 });
 
 // What the field holds, and what n8n makes of it when a variable is misspelled or missing here.

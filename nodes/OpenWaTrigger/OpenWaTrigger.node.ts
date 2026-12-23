@@ -446,6 +446,14 @@ export class OpenWaTrigger implements INodeType {
   async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
     const req = this.getRequestObject();
 
+    // When the gateway is down or refuses the API key at deactivation, `delete` above
+    // fails, and n8n before 1.122 then keeps the route of the inactive workflow and runs
+    // it for every delivery. A test URL runs in mode 'manual', where inactive is normal.
+    if (this.getMode() === 'webhook' && this.getWorkflow().active === false) {
+      this.getResponseObject().status(404).send('The workflow is not active');
+      return { noWebhookResponse: true };
+    }
+
     // Verify the HMAC-SHA256 signature when a secret is configured. OpenWA signs
     // the raw request body and sends it as `X-OpenWA-Signature: sha256=<hex>`.
     const rawSecret: unknown = this.getNodeParameter('webhookSecret', '');
