@@ -822,7 +822,7 @@ class OpenWa {
                             ],
                         },
                     },
-                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button; 0.34.0 or later for Send Album), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on older servers): use an expression with a distinct key for each intended message, and reuse it with the same API key only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header.',
+                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button; 0.34.0 or later for Send Album), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on older servers): use an expression with a distinct key for each intended message, and reuse it with the same API key only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already sent: before turning it on, set a key such as <code>{{ $execution.id }}-{{ $nodeId }}-{{ $runIndex }}-{{ $itemIndex }}</code>.',
                 },
                 {
                     displayName: 'Message',
@@ -1470,7 +1470,7 @@ class OpenWa {
                     default: '',
                     required: true,
                     displayOptions: { show: { resource: ['message'], operation: ['sendProduct'] } },
-                    description: "The ID of the product in this account's catalog. A product with no image cannot be sent as a card, which the server reports as a 400. On OpenWA 0.39.2 or later, a product whose image URL is rejected by the gateway's SSRF guard also fails with 400 (Destination address is not allowed), with nothing sent and send pacing freed.",
+                    description: "The ID of the product in this account's catalog. A product with no image cannot be sent as a card, which the server reports as a 400. On OpenWA 0.39.2 or later, a product whose image URL is rejected by the gateway's SSRF guard also fails with 400 (Destination address is not allowed), with nothing sent and send pacing freed. This send takes no idempotency key, so leave Retry On Fail off: it would send the products of every input item again.",
                 },
                 {
                     displayName: 'Message',
@@ -1518,7 +1518,7 @@ class OpenWa {
                     type: 'string',
                     default: '',
                     displayOptions: { show: { resource: ['message'], operation: ['sendBulk'] } },
-                    description: 'Optional custom batch ID (must be unique per session). Leave empty to let the server generate one.',
+                    description: 'Optional custom batch ID (must be unique per session). Leave empty to let the server generate one. Set one before turning on Retry On Fail: the server refuses a batch ID it already has, so a retry cannot send the batch twice.',
                 },
                 {
                     displayName: 'Options',
@@ -2129,7 +2129,7 @@ class OpenWa {
                     displayOptions: {
                         show: { resource: ['group'], operation: ['create'] },
                     },
-                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same group creation with the same key within 24 hours returns the first result without creating the group again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended group, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain creation returns 409. Older servers ignore the header.',
+                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same group creation with the same key within 24 hours returns the first result without creating the group again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended group, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain creation returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already created: before turning it on, set a key such as <code>{{ $execution.id }}-{{ $nodeId }}-{{ $runIndex }}-{{ $itemIndex }}</code>.',
                 },
                 {
                     displayName: 'Invite Code',
@@ -3286,7 +3286,7 @@ class OpenWa {
                             operation: ['sendText', 'sendImage', 'sendVideo', 'sendVoice'],
                         },
                     },
-                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same status post with the same key within 24 hours returns the first result without posting again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended status post, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain post returns 409. Older servers ignore the header.',
+                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same status post with the same key within 24 hours returns the first result without posting again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended status post, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain post returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already posted: before turning it on, set a key such as <code>{{ $execution.id }}-{{ $nodeId }}-{{ $runIndex }}-{{ $itemIndex }}</code>.',
                 },
                 {
                     displayName: 'Image Source',
@@ -3462,7 +3462,7 @@ class OpenWa {
                     default: '',
                     required: true,
                     displayOptions: { show: { resource: ['template'], operation: ['create'] } },
-                    description: 'Template body with {{variable}} placeholders, filled in by Message → Send Template',
+                    description: 'Template body with {{variable}} placeholders, filled in by Message → Send Template. Keep the field on Fixed: in an expression, n8n fills in the placeholders itself.',
                 },
                 {
                     displayName: 'Header',
@@ -3495,7 +3495,7 @@ class OpenWa {
                             type: 'string',
                             typeOptions: { rows: 4 },
                             default: '',
-                            description: 'Template body with {{variable}} placeholders',
+                            description: 'Template body with {{variable}} placeholders. Keep the field on Fixed: in an expression, n8n fills in the placeholders itself.',
                         },
                         {
                             displayName: 'Footer',

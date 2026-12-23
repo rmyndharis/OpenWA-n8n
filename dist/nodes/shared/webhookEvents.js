@@ -52,7 +52,7 @@ exports.WEBHOOK_EVENT_OPTIONS = [
     {
         name: 'Group Update',
         value: 'group.update',
-        description: "Triggers when a group's metadata or participant roster changes",
+        description: "Triggers when a group's subject, description, or its settings for who may send or edit its info change. Joins and leaves arrive as Group Join and Group Leave; a promotion or demotion raises no event.",
     },
     {
         name: 'Message Ack',
@@ -67,7 +67,7 @@ exports.WEBHOOK_EVENT_OPTIONS = [
     {
         name: 'Message Failed',
         value: 'message.failed',
-        description: 'Triggers when a message fails to send',
+        description: 'Triggers when WhatsApp reports that a message already sent has failed. A send the server refuses answers with an error instead, and a failed Send Bulk item shows in Get Batch Status.',
     },
     {
         name: 'Message Reaction',

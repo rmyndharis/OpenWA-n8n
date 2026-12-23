@@ -19,6 +19,10 @@ async function buildTemplateRequest(operation, itemIndex) {
         return { endpoint: base, method: 'GET', body: {} };
     }
     if (operation === 'create') {
+        const { templateBody, templateHeader, templateFooter } = this.getNode().parameters;
+        (0, params_1.assertKeepsPlaceholders)(this, templateBody, 'Body', itemIndex);
+        (0, params_1.assertKeepsPlaceholders)(this, templateHeader, 'Header', itemIndex);
+        (0, params_1.assertKeepsPlaceholders)(this, templateFooter, 'Footer', itemIndex);
         const body = {
             name: (0, params_1.assertStoredName)(this, (0, params_1.requireText)(this, 'templateName', 'Template name', itemIndex, MAX_NAME_LENGTH), 'Template name', MAX_NAME_LENGTH, itemIndex),
             body: (0, params_1.requireText)(this, 'templateBody', 'Template body', itemIndex, MAX_BODY_LENGTH),
@@ -48,7 +52,11 @@ async function buildTemplateRequest(operation, itemIndex) {
         case 'update': {
             // Partial update — only the fields the user added are sent.
             const fields = this.getNodeParameter('templateUpdateFields', itemIndex, {});
-            (0, params_1.assertFieldsResolved)(this, fields, { body: 'Body', footer: 'Footer', header: 'Header', name: 'Name' }, params_1.LEAVE_UNCHANGED, itemIndex, this.getNode().parameters.templateUpdateFields);
+            const stored = (this.getNode().parameters.templateUpdateFields ?? {});
+            (0, params_1.assertKeepsPlaceholders)(this, stored.body, 'Body', itemIndex);
+            (0, params_1.assertKeepsPlaceholders)(this, stored.header, 'Header', itemIndex);
+            (0, params_1.assertKeepsPlaceholders)(this, stored.footer, 'Footer', itemIndex);
+            (0, params_1.assertFieldsResolved)(this, fields, { body: 'Body', footer: 'Footer', header: 'Header', name: 'Name' }, params_1.LEAVE_UNCHANGED, itemIndex, stored);
             const limits = {
                 name: MAX_NAME_LENGTH,
                 body: MAX_BODY_LENGTH,

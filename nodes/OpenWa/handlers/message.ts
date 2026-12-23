@@ -8,6 +8,7 @@ import { resolveMediaSource, type MediaParamNames } from '../media';
 import {
   assertFieldsResolved,
   assertFiniteNumber,
+  assertKeepsPlaceholders,
   assertNotOpaque,
   assertResolved,
   isFullJid,
@@ -818,6 +819,7 @@ export async function buildMessageRequest(
     };
   } else if (operation === 'sendBulk') {
     endpoint = `/api/sessions/${sessionId}/messages/send-bulk`;
+    assertKeepsPlaceholders(this, this.getNode().parameters.bulkMessages, 'Messages', itemIndex);
     let messages: unknown[];
     try {
       messages = parseBulkMessages(this.getNodeParameter('bulkMessages', itemIndex, '[]'));

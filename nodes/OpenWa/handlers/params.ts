@@ -123,6 +123,27 @@ export function isTemplateExpression(raw: unknown): boolean {
   return isExpression(raw) && !/^=\{\{(?:(?!\}\})[\s\S])*\}\}$/.test(raw as string);
 }
 
+/**
+ * Refuses an expression holding a {{name}} the gateway should fill in. n8n's editor turns text
+ * with braces into an expression by itself and renders an unknown name as nothing, so the
+ * placeholder would be gone from what is stored or sent. Same names as the gateway reads.
+ */
+export function assertKeepsPlaceholders(
+  ctx: IExecuteFunctions,
+  stored: unknown,
+  label: string,
+  itemIndex: number,
+): void {
+  const placeholder = isExpression(stored) && /\{\{\s*[\w.-]+\s*\}\}/.exec(stored as string);
+  if (placeholder) {
+    throw new NodeOperationError(
+      ctx.getNode(),
+      `${label} is an expression, so n8n fills in ${placeholder[0]} itself and the placeholder is lost. Switch the field to Fixed.`,
+      { itemIndex },
+    );
+  }
+}
+
 export function requireJid(
   ctx: IExecuteFunctions,
   paramName: string,

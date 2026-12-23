@@ -447,7 +447,7 @@ Expand a resource to see what it offers. Operations that exist on one engine onl
 
 **Expressions that find nothing.** Where leaving a field empty means something of its own, an expression that finds nothing fails the item instead of being read as empty: conditions of an automation rule, filters and secret of a webhook, the proxy and config of a new session, the variables of a template, the options of a poll vote, the emoji of a reaction, the start time of a call link. A `null`, such as an empty database column, still reads as empty, except for rule conditions and the webhook secret.
 
-**Response shapes.** **Send Product** returns `{id, timestamp}` and **Send Album** returns `{albumId, messages: [{messageId, timestamp}]}`, where every other send returns `{messageId, timestamp}`. The node passes the response through unchanged rather than normalising it, so the difference stays visible.
+**Response shapes.** **Send Product** returns `{id, timestamp}` and **Send Album** returns `{albumId, messages: [{messageId, timestamp}]}`, where the other Message sends return `{messageId, timestamp}`. **Send Bulk** returns `{batchId, status, ...}`, **React** and **Vote Poll** return `{success}`, and the Status posts return `{statusId, timestamp, expiresAt}`. The node passes the response through unchanged rather than normalising it, so the difference stays visible.
 
 ### Dropdowns
 
@@ -459,7 +459,7 @@ ID fields with a listing endpoint behind them offer a dropdown, in both nodes (i
 
 ### Sending messages
 
-**Message actions.** Reply, React and Delete act on an existing message identified by its full serialized ID (for example `true_628123456789@c.us_3EB0…`), the value returned by the send operations and delivered by the Trigger. React with an empty **Emoji** to remove your reaction; Delete defaults to revoking for everyone.
+**Message actions.** Reply, React and Delete act on an existing message identified by its message ID, the value returned by the send operations and delivered by the Trigger: `true_628123456789@c.us_3EB0…` on whatsapp-web.js, a bare `3EB0…` on Baileys. React with an empty **Emoji** to remove your reaction; Delete defaults to revoking for everyone.
 
 **Base64 media.** When sending an image, document or audio clip from a **Base64** source, also set the **MIME Type** field (for example `image/png`, `application/pdf`, `audio/ogg; codecs=opus`), because OpenWA requires a MIME type for base64 payloads. The **Binary** source fills it in automatically from the binary metadata, and the **URL** source needs nothing extra.
 
@@ -467,7 +467,7 @@ ID fields with a listing endpoint behind them offer a dropdown, in both nodes (i
 
 **Mentions.** An optional list of WhatsApp IDs: `@c.us` with the country code (for example `628123456789@c.us`), or `@lid`. For each one to render as an @mention, the message text or caption must also contain the matching `@628123456789` token. Send Audio and Send Sticker carry no text, so the tag notifies without anything visible.
 
-- The floor differs by operation. **Send Text**, **Send Image**, **Send Video**, **Send Document**, **Send Sticker** and **Send Audio** have accepted it since server ≥ 0.7.14. **Reply**, **Edit** and **Send Template** need server ≥ 0.23.0. Leave the list empty on an older server.
+- The floor differs by operation. **Send Text**, **Send Image**, **Send Video** and **Send Document** take it from server 0.7.14, and so does **Send Audio** on whatsapp-web.js (on Baileys from 0.22.0). **Send Sticker**, **Reply**, **Edit**, **Send Template** and the items of **Send Bulk** need server ≥ 0.23.0. Leave the list empty on an older server.
 - On **Edit** the list is re-applied rather than preserved, because an edit replaces the message content: name every ID the edited message should still tag, or leave it empty to drop the tags the original carried.
 
 **Album send (v0.34.0).** Baileys only, to a contact or a group (channels, status, and broadcast lists answer `400`). Provide **Photos (JSON)** as an array of 2 to 30 photo objects in send order:
@@ -498,6 +498,7 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 - Supply 1-255 visible ASCII characters without spaces, with a distinct key per intended message, session, and API key (on server ≥ 0.41.0, keys are scoped per `(session, API key)` so distinct API keys on the same session no longer collide, and retries must reuse the same API key credential; older servers scope per session).
 - Retrying the same route and body within 24 hours returns the first result without sending again. A changed request with the same key returns `422 IDEMPOTENCY_KEY_REUSED`; an in-progress or uncertain outcome returns `409`.
 - Keep the same key on a retry and inspect an uncertain outcome before deciding whether to send again. The node never generates a key. Trigger delivery deduplication is configured separately.
+- **Retry On Fail** runs the node again with every input item, so one failed item sends the others again. Before turning it on, set a key per item, for example `{{ $execution.id }}-{{ $nodeId }}-{{ $runIndex }}-{{ $itemIndex }}`. Send Bulk takes a **Batch ID** for the same purpose; Send Product takes neither, so leave Retry On Fail off there.
 
 **Message List filters (v0.25.0).**
 
@@ -519,7 +520,7 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 
 ### Sessions and webhooks
 
-**Session configuration (v0.25.0).** Creating a session with a Proxy URL requires ADMIN; without a proxy, OPERATOR is sufficient, subject to key restrictions. The recognized config keys are validated at creation (server ≥ 0.24.0, capped at 16384 bytes of JSON from v0.27.1). An invalid value is rejected with `400`.
+**Session configuration (v0.25.0).** Creating a session with a Proxy URL requires ADMIN; without a proxy, OPERATOR is sufficient, subject to key restrictions. The recognized config keys are validated at creation (server ≥ 0.24.0, capped at 16384 bytes of JSON from v0.28.0). An invalid value is rejected with `400`.
 
 | Key | Accepts | Takes effect |
 | --- | ------- | ------------ |
@@ -544,15 +545,15 @@ Update Config offers `linkPreview` as Link Preview: Engine Default sends null, G
 
 Several operations exist on one engine only. The node says so on the field or resource wherever it can, rather than leaving a `501` to explain itself.
 
-- **Baileys only:** Catalog, Send Album, Send Product, Click Button, Presence > Subscribe, Call > Reject, and the label edits (Create or Update, and Delete).
-- **whatsapp-web.js only:** Vote Poll, Message > Get Reactions, Message > Get Receipts, the Channel listing, Channel > Get Messages, and the label reads.
+- **Baileys only:** Catalog, Send Album, Send Product, Click Button, the Custom Link Preview of Send Text, Presence > Subscribe, Call > Reject, Group > Set Member Label, Channel > Subscribe, Demote Admin and Transfer Ownership, and the label edits (Create or Update, and Delete).
+- **whatsapp-web.js only:** Vote Poll, Message > Get History, Get Reactions and Get Receipts, the Channel listing, Channel > Get Messages, and the label reads.
 - **Both engines:** Label > Add to Chat and Remove From Chat, and Group > Create (on whatsapp-web.js from server 0.34.1; it fails there on older servers).
 
 ### Observability, System and scope
 
 **Check**, **Check Liveness** and **Check Readiness** return the server's health JSON as-is, so a workflow can alert on availability. **Check Readiness** is the one that also probes the database connections.
 
-The **System** resource reads settings, statistics and the audit log. Settings are environment-derived and the server publishes no write route for them, so the resource reads them only. **Search** needs a search provider configured server-side, otherwise it answers `501`, and it can answer `502` or `503` when a plugin provider misbehaves or does not respond.
+The **System** resource reads settings, statistics and the audit log. Settings are environment-derived and the server publishes no write route for them, so the resource reads them only. **Search** uses the search built into the server unless a plugin provides one. It answers `501` on a server with `SEARCH_PROVIDER=none`, `404` on one with `SEARCH_ENABLED=false`, and `502` or `503` when a plugin provider misbehaves or does not respond; matching inside words needs `SEARCH_CONTAINS_ENABLED=true` there.
 
 **Not offered.** The server's administration surface, which a workflow has no business driving, is deliberately left out: the infrastructure, plugin, ingress and integration controllers, the browser-session cookie endpoints (`/api/auth/session`, added in v0.32.0 for the dashboard), plus `/api/metrics`, which authenticates with its own bearer token rather than the API key this credential carries, so it could only ever answer `401` or `404` from here. **Send Catalog** is gone from the server entirely.
 
@@ -576,7 +577,7 @@ Starts a workflow when the selected events arrive on your session. The node regi
 | `message.received` | New incoming message | |
 | `message.sent` | Message successfully sent | |
 | `message.ack` | Message delivery or read acknowledgement | |
-| `message.failed` | Message failed to send | |
+| `message.failed` | WhatsApp reported a sent message as failed | A send the server refuses answers with an error instead; a failed Send Bulk item shows in Get Batch Status |
 | `message.revoked` | Message deleted for everyone | |
 | `message.edited` | Message text or media caption edited | |
 | `message.reaction` | Reaction added to or removed from a message | server ≥ 0.7.2 |
@@ -591,7 +592,7 @@ Starts a workflow when the selected events arrive on your session. The node regi
 | `session.restriction` | WhatsApp placed or lifted a restriction on the account | server ≥ 0.14.0 |
 | `group.join` | Participant joined a group | |
 | `group.leave` | Participant left a group | |
-| `group.update` | Group metadata changed | |
+| `group.update` | Group subject, description or settings changed | A promotion or demotion raises no event |
 | `group.join_request` | Someone asked to join an administered group | server ≥ 0.15.0 |
 | `call.received` | Incoming call detected | Not reliable on whatsapp-web.js |
 | `call.accepted` | Incoming call answered | server ≥ 0.14.0, Baileys only |
@@ -606,12 +607,14 @@ Starts a workflow when the selected events arrive on your session. The node regi
 The Trigger's optional **Filters** field is registered with the webhook, so the gateway drops non-matching events before delivering them and they never start a workflow execution. Supply it as JSON:
 
 ```json
-{ "conditions": [{ "field": "isGroup", "operator": "is", "value": false }] }
+{ "conditions": [{ "field": "kind", "operator": "is", "value": ["individual"] }] }
 ```
+
+This one keeps direct chats only.
 
 - Conditions are ANDed, at most 20.
 - Fields are `sender`, `recipient`, `body`, `type`, `isGroup`, `kind`, `chatId`, `fromMe`, `hasMedia` and `mentions`.
-- `kind` (server ≥ 0.23.4) distinguishes `individual`, `group`, `channel`, `status`, `broadcast` and `unknown`; `isGroup: false` includes all non-group kinds. `chatId` (server ≥ 0.23.6) scopes a conversation.
+- `kind` (server ≥ 0.23.4) distinguishes `individual`, `group`, `channel`, `status`, `broadcast` and `unknown`; `isGroup: false` includes all non-group kinds, and also the reactions, deletions, acks and receipts of groups, whose payload carries no `isGroup`. `chatId` (server ≥ 0.23.6) scopes a conversation.
 - On v0.25.0, Message Ack and Message Failed also match a `chatId` or `kind` filter when their payload identifies the chat.
 - An `is` condition suppresses a payload missing its ID, type or kind field; a sender filter therefore still suppresses acks without a sender.
 - ID, mentions, type and kind values take non-empty arrays, `body` takes text, and boolean fields take real booleans.
@@ -635,9 +638,9 @@ Leave it empty to skip verification, in which case anyone who knows the Trigger'
 {
   "event": "message.received",
   "timestamp": "2024-01-15T10:30:00Z",
-  "sessionId": "default",
-  "idempotencyKey": "a1b2c3d4-...",
-  "deliveryId": "e5f6a7b8-...",
+  "sessionId": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "idempotencyKey": "msg_0f8fad5b-..._3EB0F5A2B4C..._<webhook ID>",
+  "deliveryId": "dlv_7c9e6679-...",
   "data": {
     "id": "3EB0F5A2B4C...",
     "chatId": "628123456789@c.us",
@@ -652,8 +655,8 @@ Leave it empty to skip verification, in which case anyone who knows the Trigger'
 Payload notes:
 
 - Each delivery is an envelope (`event`, `timestamp`, `sessionId`, `idempotencyKey`, `deliveryId`, …); the actual event payload is under `data`. Read message fields from `data` (for example `data.body`, `data.chatId`).
-- Read the message identifier from `data.id` (incoming payloads use `id`, not `messageId`).
-- De-duplicate on `(event, idempotencyKey)`, not `deliveryId`. `idempotencyKey` identifies the message/event and is reused across both retries and crash replays (Note-to-Self messages emit both `message.sent` and `message.received` under the same `idempotencyKey`, so pairing it with `event` preserves both); `deliveryId` identifies a single *attempt* and is re-minted on every replay, so keying on it misses exactly the duplicate you are trying to catch.
+- `message.received` and `message.sent` carry the message identifier in `data.id`. The events about an earlier message name it in `data.messageId` (`message.ack`, `message.failed`, `message.edited`, `message.reaction`, `message.receipt`) or `data.revokedId` (`message.revoked`).
+- De-duplicate on `(event, idempotencyKey)`, not `deliveryId`. `idempotencyKey` identifies the message/event and is reused across both retries and crash replays (Note-to-Self messages emit both `message.sent` and `message.received` under the same `idempotencyKey`, so pairing it with `event` preserves both); `deliveryId` stays the same on a retry but is re-minted on every replay, so keying on it misses the duplicate a replay makes.
 - Message `type` is engine-neutral: voice notes are `voice`, shared contacts are `contact`, and plain chats are `text`.
 - Forwarded messages carry `data.isForwarded: true` (omitted when not forwarded) and `data.forwardingScore` (when positive) on `message.received` and `message.sent` deliveries, and `isForwarded` / `forwardingScore` on **Message > Get History** items (server ≥ 0.29.1; stripped on `revoked` placeholders and not stored in **Message > List** rows).
 - On Baileys (server ≥ 0.34.0), a photo or video belonging to a WhatsApp album carries `data.album` (`{ id, index? }`, with `index` set only on albums sent through this gateway) on `message.received` and `message.sent`, and `metadata.album` on **Message > List** rows (`message.ack` can also reference the album header `id`).
@@ -664,9 +667,12 @@ Payload notes:
 - **Check Exists** returns `whatsappId`, the engine-canonical chat id, which may differ from the number you sent (for example an `@lid` id).
 - `chat.update` (server ≥ 0.37.0) carries the chat's whole state after the change: `data.chatId`, `data.muted`, `data.archived`, `data.muteExpiration` (epoch milliseconds, `0` for a mute with no end, absent when not muted) and `data.changedAt` (epoch milliseconds). Replace what you hold for the chat rather than merging. Deliveries are not ordered, so when two updates of one chat arrive out of order, keep the one with the larger `changedAt`.
 
-### Duplicate deliveries
+### Missed and duplicate deliveries
 
-OpenWA guarantees at-least-once delivery: it retries a failed POST, and it replays any delivery stranded by a gateway crash. Both carry the same `idempotencyKey`, so the same event can reach n8n twice and would otherwise run the workflow twice. Enable **Deduplicate Deliveries** on the Trigger to drop repeats; the node remembers the 500 most recent `(event, idempotencyKey)` fingerprints (kept in workflow static data, preserving both `message.sent` and `message.received` on Note-to-Self messages), falling back to `deliveryId` on a gateway too old to send one.
+A Trigger's delivery is tried three times, about 5 and 10 seconds apart (the server's `WEBHOOK_RETRY_DELAY`), and then given up. Events that arrive while n8n is away for longer are lost, unless the server keeps them: set `WEBHOOK_FAILURE_PAYLOAD_RETENTION_HOURS` there (off by default) and send them again with **Webhook > Redrive Delivery Failures** once n8n is back.
+
+
+OpenWA retries a failed POST, and it replays a delivery that a gateway crash interrupted. Both carry the same `idempotencyKey`, so the same event can reach n8n twice and would otherwise run the workflow twice. Enable **Deduplicate Deliveries** on the Trigger to drop repeats; the node remembers the 500 most recent `(event, idempotencyKey)` fingerprints (kept in workflow static data, preserving both `message.sent` and `message.received` on Note-to-Self messages), falling back to `deliveryId` on a gateway too old to send one.
 
 It is best-effort: n8n saves the record of seen events once per delivery, so deliveries that overlap can each miss the other, and a replay of one of them can then still run. The same happens when the workflow writes its own static data and an earlier run finishes after a later delivery arrived. Enable it when downstream actions are not idempotent.
 
@@ -677,7 +683,7 @@ It is best-effort: n8n saves the record of seen events once per delivery, so del
 The Trigger listens on a URL n8n builds from the workflow, `<n8n webhook URL>/<webhook ID>/openwa-<sessionId>`. The part before `openwa-<sessionId>` is different for every Trigger, so several active workflows can each run one on the same n8n instance and session without colliding. A reverse proxy or firewall rule has to allow that whole path.
 
 - When you change the session, events, filters or secret, or when the URL shape changes across a package upgrade, the server-side webhook is re-registered automatically on the next activation.
-- The Trigger also re-registers when the registration on the server no longer matches what the node created: deactivated, repointed at another URL, or subscribed to a different event set. `active`, `url` and `events` have been part of the webhook response since v0.4.0, so this needs nothing newer.
+- At the next activation or n8n start, the Trigger also re-registers when the registration on the server no longer matches what the node created: deactivated, repointed at another URL, or subscribed to a different event set. `active`, `url` and `events` have been part of the webhook response since v0.4.0, so this needs nothing newer.
 - Before changing the Server URL on credentials used by an active Trigger, deactivate the workflow while the original credentials are still configured, and verify that its webhook was removed from the original gateway. Activate it again after switching servers. If the URL was changed first, remove the leftover webhook from the original gateway manually.
 
 ## Compatibility
@@ -699,7 +705,7 @@ The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or l
 
 - **Per-API-key Idempotency Key scoping (server ≥ 0.41.0):** `Idempotency-Key` records are now unique per `(session, API key, key)` across all 19 idempotent send routes (`Message`, `Status`, and `Group > Create`). Distinct API keys acting on the same session no longer collide, and retries must use the same API key credential to replay the first response.
 - **Send Template requires `templates:read` (server ≥ 0.41.0):** **Message > Send Template** now checks both `messages:send` and `templates:read`, returning `403` when either capability is listed in `deniedPermissions`.
-- **Webhook redrive `403`, `503`, and non-empty `sessionId` (server ≥ 0.41.0):** **Webhook > Redrive Delivery Failures** requires a non-empty `sessionId` (`1-128` chars, already enforced by this node), returns `403 Forbidden` when the requested `sessionId` is outside the calling key's `allowedSessions` (instead of `200 OK` with zero counts), runs disjoint sessions concurrently behind per-session serialization and an unscoped barrier, and answers `503 Service Unavailable` when the redrive queue is saturated.
+- **Webhook redrive `403`, `503`, and non-empty `sessionId` (server ≥ 0.41.0):** **Webhook > Redrive Delivery Failures** refuses an empty `sessionId` (leave Session ID out to cover every session the key may use), returns `403 Forbidden` when the requested `sessionId` is outside the calling key's `allowedSessions` (instead of `200 OK` with zero counts), runs disjoint sessions concurrently behind per-session serialization and an unscoped barrier, and answers `503 Service Unavailable` when the redrive queue is saturated.
 - **HA live-owner peer verification (server ≥ 0.41.0, hardened in 0.41.1 and 0.41.2):** When `SESSION_PROXY_SECRET` is configured, live-owner cross-node forwarding verifies peer cluster membership before relaying caller credentials across all forwarded session routes, failing closed with `503` without local fallback if verification fails (including during rolling upgrades from `0.40.0` on a path-prefixed `NODE_URL` with a trailing slash). Server boot validation also rejects `NODE_URL` values containing `?` or `#`.
 - **Automation rules, search, and status media budget (server ≥ 0.41.0):** Gateway automation rules suppress auto-replies (without consuming cooldown) on chats whose integration-plugin handover state is `human` or `closed`; **System > Search** intersects `?sessionId=` with `allowedSessions` (returning empty results when out of scope); and on `whatsapp-web.js`, **Status > List** and **Status > Get by Contact** cap aggregate decoded media per call at `STATUS_COLLECT_MEDIA_BUDGET_BYTES` (default 50 MiB), falling back to metadata-only markers once exceeded.
 

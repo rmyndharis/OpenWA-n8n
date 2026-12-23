@@ -6,6 +6,7 @@ exports.asText = asText;
 exports.isOn = isOn;
 exports.isExpression = isExpression;
 exports.isTemplateExpression = isTemplateExpression;
+exports.assertKeepsPlaceholders = assertKeepsPlaceholders;
 exports.requireJid = requireJid;
 exports.isFullJid = isFullJid;
 exports.assertNotOpaque = assertNotOpaque;
@@ -137,6 +138,17 @@ function isExpression(raw) {
 function isTemplateExpression(raw) {
     // Even a space outside the block makes n8n render the value as text.
     return isExpression(raw) && !/^=\{\{(?:(?!\}\})[\s\S])*\}\}$/.test(raw);
+}
+/**
+ * Refuses an expression holding a {{name}} the gateway should fill in. n8n's editor turns text
+ * with braces into an expression by itself and renders an unknown name as nothing, so the
+ * placeholder would be gone from what is stored or sent. Same names as the gateway reads.
+ */
+function assertKeepsPlaceholders(ctx, stored, label, itemIndex) {
+    const placeholder = isExpression(stored) && /\{\{\s*[\w.-]+\s*\}\}/.exec(stored);
+    if (placeholder) {
+        throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), `${label} is an expression, so n8n fills in ${placeholder[0]} itself and the placeholder is lost. Switch the field to Fixed.`, { itemIndex });
+    }
 }
 function requireJid(ctx, paramName, label, itemIndex) {
     const value = asText(ctx.getNodeParameter(paramName, itemIndex), label);

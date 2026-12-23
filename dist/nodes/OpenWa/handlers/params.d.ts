@@ -27,6 +27,12 @@ export declare function isExpression(raw: unknown): boolean;
  * real '' from one is a deliberate value.
  */
 export declare function isTemplateExpression(raw: unknown): boolean;
+/**
+ * Refuses an expression holding a {{name}} the gateway should fill in. n8n's editor turns text
+ * with braces into an expression by itself and renders an unknown name as nothing, so the
+ * placeholder would be gone from what is stored or sent. Same names as the gateway reads.
+ */
+export declare function assertKeepsPlaceholders(ctx: IExecuteFunctions, stored: unknown, label: string, itemIndex: number): void;
 export declare function requireJid(ctx: IExecuteFunctions, paramName: string, label: string, itemIndex: number): string;
 /**
  * Whether an ID carries its domain (`628123456789@c.us`), as against a bare number or

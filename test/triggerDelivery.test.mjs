@@ -259,6 +259,14 @@ test('dedup disabled: a repeated deliveryId runs the workflow again', async () =
   assert.deepEqual(result.workflowData[0][0].json, BODY);
 });
 
+test("dedup from an expression that says 'false' is off, as n8n variables are always text", async () => {
+  const staticData = { recentDeliveryIds: ['d1'] };
+  const { ctx } = makeCtx({ staticData, deduplicate: 'false' });
+  assert.deepEqual((await deliver(ctx)).workflowData[0][0].json, BODY);
+  const { ctx: on } = makeCtx({ staticData, deduplicate: 'true' });
+  assert.equal((await deliver(on)).workflowData, undefined);
+});
+
 test('dedup enabled: the first delivery runs and is recorded', async () => {
   const { ctx, staticData } = makeCtx({ deduplicate: true });
   const result = await deliver(ctx);

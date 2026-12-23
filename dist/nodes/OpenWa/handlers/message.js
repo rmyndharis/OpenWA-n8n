@@ -644,6 +644,7 @@ async function buildMessageRequest(operation, itemIndex) {
     }
     else if (operation === 'sendBulk') {
         endpoint = `/api/sessions/${sessionId}/messages/send-bulk`;
+        (0, params_1.assertKeepsPlaceholders)(this, this.getNode().parameters.bulkMessages, 'Messages', itemIndex);
         let messages;
         try {
             messages = (0, bulkMessages_1.parseBulkMessages)(this.getNodeParameter('bulkMessages', itemIndex, '[]'));

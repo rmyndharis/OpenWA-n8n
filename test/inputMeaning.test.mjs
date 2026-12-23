@@ -733,3 +733,57 @@ test('Automation Rule Update refuses conditions from a template that rendered bl
     { nodeParameters: { ruleUpdateFields: { enabled: true, conditions: TEMPLATE } } },
   );
 });
+
+// --- {{name}} placeholders belong to the gateway, not to n8n's expression engine -----
+
+for (const [label, params, stored] of [
+  [
+    'Template Create body',
+    { resource: 'template', operation: 'create', templateName: 't', templateBody: 'Hi , order  sent' },
+    { templateBody: '=Hi {{customer}}, order {{ order.id }} sent' },
+  ],
+  [
+    'Template Create header',
+    {
+      resource: 'template',
+      operation: 'create',
+      templateName: 't',
+      templateBody: 'Hi',
+      templateHeader: 'Order ',
+    },
+    { templateBody: 'Hi', templateHeader: '=Order {{1}}' },
+  ],
+  [
+    'Template Update footer',
+    {
+      resource: 'template',
+      operation: 'update',
+      templateId: 't1',
+      templateUpdateFields: { footer: 'Bye ' },
+    },
+    { templateUpdateFields: { footer: '=Bye {{name}}' } },
+  ],
+  [
+    'Send Bulk messages',
+    {
+      resource: 'message',
+      operation: 'sendBulk',
+      bulkMessages: '[{"chatId":"628123456789@c.us","type":"text","content":{"text":"Hi "}}]',
+    },
+    {
+      bulkMessages:
+        '=[{"chatId":"628123456789@c.us","type":"text","content":{"text":"Hi {{name}}"},"variables":{"name":"{{ $json.name }}"}}]',
+    },
+  ],
+]) {
+  test(`${label}: a placeholder inside an expression is refused before n8n's blank goes out`, async () => {
+    await refuses(params, /is an expression, so n8n fills in \{\{.+\}\} itself and the placeholder is lost/, {
+      nodeParameters: stored,
+    });
+    // The same request from a Fixed field, or from an expression that names n8n's own data.
+    const own = JSON.parse(
+      JSON.stringify(stored).replace(/\{\{(?!\s*\$)[^}]+\}\}/g, '{{ $json.name }}'),
+    );
+    for (const nodeParameters of [{}, own]) await run(params, { nodeParameters });
+  });
+}

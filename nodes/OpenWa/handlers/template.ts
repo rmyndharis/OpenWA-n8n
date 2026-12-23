@@ -3,6 +3,7 @@ import { NodeOperationError } from 'n8n-workflow';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import {
   assertFieldsResolved,
+  assertKeepsPlaceholders,
   LEAVE_UNCHANGED,
   assertStoredName,
   optionalNonBlank,
@@ -37,6 +38,10 @@ export async function buildTemplateRequest(
   }
 
   if (operation === 'create') {
+    const { templateBody, templateHeader, templateFooter } = this.getNode().parameters;
+    assertKeepsPlaceholders(this, templateBody, 'Body', itemIndex);
+    assertKeepsPlaceholders(this, templateHeader, 'Header', itemIndex);
+    assertKeepsPlaceholders(this, templateFooter, 'Footer', itemIndex);
     const body: Record<string, unknown> = {
       name: assertStoredName(
         this,
@@ -90,13 +95,17 @@ export async function buildTemplateRequest(
         header?: string;
         footer?: string;
       };
+      const stored = (this.getNode().parameters.templateUpdateFields ?? {}) as IDataObject;
+      assertKeepsPlaceholders(this, stored.body, 'Body', itemIndex);
+      assertKeepsPlaceholders(this, stored.header, 'Header', itemIndex);
+      assertKeepsPlaceholders(this, stored.footer, 'Footer', itemIndex);
       assertFieldsResolved(
         this,
         fields as IDataObject,
         { body: 'Body', footer: 'Footer', header: 'Header', name: 'Name' },
         LEAVE_UNCHANGED,
         itemIndex,
-        this.getNode().parameters.templateUpdateFields,
+        stored,
       );
       const limits: Record<string, number> = {
         name: MAX_NAME_LENGTH,
