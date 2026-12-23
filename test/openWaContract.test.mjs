@@ -226,6 +226,11 @@ function upstreamSources() {
       }
       export class CreateWebhookDto {
         @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1) events?: string[];
+        @MaxCodePoints(2048) url!: string;
+        @IsOptional() @MinLength(16) @MaxCodePoints(255) secret?: string;
+        @IsOptional() headers?: Record<string, string>;
+        @IsOptional() filters?: WebhookFilters | null;
+        @IsOptional() @Min(0) @Max(5) retryCount?: number;
       }
       export class UpdateWebhookDto {
         @IsArray() @ArrayMinSize(1) @ArrayMaxSize(WEBHOOK_EVENTS.length + 1) events?: string[];
@@ -270,6 +275,29 @@ function upstreamSources() {
         @Column({ default: '' }) apiKeyId!: string;
         @Column() idempotencyKey!: string;
       }`,
+    'src/modules/webhook/webhook.controller.ts': `
+      @Controller('sessions/:sessionId/webhooks')
+      export class WebhookController {
+        @Capability(ApiKeyCapability.WEBHOOKS_WRITE, ApiKeyCapability.MESSAGES_READ)
+        @Post() @RequireRole(ApiKeyRole.OPERATOR)
+        create(@Param('sessionId') sessionId: string, @Body() dto: CreateWebhookDto) {}
+        @Capability(ApiKeyCapability.WEBHOOKS_READ) @Get() @RequireRole(ApiKeyRole.OPERATOR)
+        findBySession(@Param('sessionId') sessionId: string) {}
+        @Capability(ApiKeyCapability.WEBHOOKS_READ) @Get(':id') @RequireRole(ApiKeyRole.OPERATOR)
+        findOne(@Param('sessionId') sessionId: string, @Param('id') id: string) {}
+        @Capability(ApiKeyCapability.WEBHOOKS_WRITE) @Delete(':id') @RequireRole(ApiKeyRole.OPERATOR)
+        delete(@Param('sessionId') sessionId: string, @Param('id') id: string) {}
+      }`,
+    'src/modules/webhook/utils/deliver-once.ts': `
+      const sign = (body: string, secret: string) => createHmac('sha256', secret).update(body).digest('hex');
+      const headers = {
+        ${contract.triggerWebhook.signing.filter((name) => name.startsWith('X-')).map((name) => `'${name}': ''`).join(',')}
+      };`,
+    'src/modules/webhook/filters/filter-types.ts': `
+      export const MAX_CONDITIONS = ${contract.triggerWebhook.filterConditions};
+      export const FILTER_FIELDS = { message: [
+        ${contract.triggerWebhook.filterFields.map((field) => `{ field: '${field}', kind: 'id' }`).join(',')}
+      ] };`,
     'src/modules/webhook/webhooks-list.controller.ts': `
       @Controller('webhooks')
       export class WebhooksListController {
@@ -703,6 +731,15 @@ for (const [label, file, before, after] of [
     "@Controller('webhooks')",
     "@Controller('other')",
   ],
+  ['session webhook route prefix', 'src/modules/webhook/webhook.controller.ts', "@Controller('sessions/:sessionId/webhooks')", "@Controller('sessions/:sessionId/hooks')"],
+  ['webhook create role', 'src/modules/webhook/webhook.controller.ts', '@Post() @RequireRole(ApiKeyRole.OPERATOR)', '@Post() @RequireRole(ApiKeyRole.ADMIN)'],
+  ['webhook create capabilities', 'src/modules/webhook/webhook.controller.ts', 'ApiKeyCapability.MESSAGES_READ)', 'ApiKeyCapability.MESSAGES_READ, ApiKeyCapability.INFRA_READ)'],
+  ['webhook secret floor', 'src/modules/webhook/dto/webhook.dto.ts', '@MinLength(16)', '@MinLength(32)'],
+  ['webhook secret name', 'src/modules/webhook/dto/webhook.dto.ts', 'secret?: string;', 'signingSecret?: string;'],
+  ['webhook signature header', 'src/modules/webhook/utils/deliver-once.ts', 'X-OpenWA-Signature', 'X-Gateway-Signature'],
+  ['webhook signature algorithm', 'src/modules/webhook/utils/deliver-once.ts', 'sha256', 'sha512'],
+  ['webhook filter field', 'src/modules/webhook/filters/filter-types.ts', "field: 'chatId'", "field: 'conversation'"],
+  ['webhook filter condition cap', 'src/modules/webhook/filters/filter-types.ts', 'MAX_CONDITIONS = 20', 'MAX_CONDITIONS = 5'],
   ['redrive array type', 'src/modules/webhook/dto/webhook.dto.ts', '@IsArray()', ''],
   ['redrive integer type', 'src/modules/webhook/dto/webhook.dto.ts', '@IsInt()', ''],
   ['redrive string type', 'src/modules/webhook/dto/webhook.dto.ts', '@IsString()', ''],

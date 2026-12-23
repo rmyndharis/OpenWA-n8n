@@ -14,6 +14,60 @@
     "webhookEventsBounds": {
       "IsArray": [], "ArrayMinSize": [1], "ArrayMaxSize": [28]
     },
+    "triggerWebhook": {
+      "create": {
+        "method": "POST",
+        "path": "sessions/:sessionId/webhooks",
+        "role": "ApiKeyRole.OPERATOR",
+        "capabilities": ["ApiKeyCapability.WEBHOOKS_WRITE", "ApiKeyCapability.MESSAGES_READ"]
+      },
+      "findBySession": {
+        "method": "GET",
+        "path": "sessions/:sessionId/webhooks",
+        "role": "ApiKeyRole.OPERATOR",
+        "capabilities": ["ApiKeyCapability.WEBHOOKS_READ"]
+      },
+      "findOne": {
+        "method": "GET",
+        "path": "sessions/:sessionId/webhooks/:id",
+        "role": "ApiKeyRole.OPERATOR",
+        "capabilities": ["ApiKeyCapability.WEBHOOKS_READ"]
+      },
+      "delete": {
+        "method": "DELETE",
+        "path": "sessions/:sessionId/webhooks/:id",
+        "role": "ApiKeyRole.OPERATOR",
+        "capabilities": ["ApiKeyCapability.WEBHOOKS_WRITE"]
+      },
+      "fields": {
+        "url": { "MaxCodePoints": [2048] },
+        "secret": { "MinLength": [16], "MaxCodePoints": [255] },
+        "headers": {},
+        "filters": {},
+        "retryCount": { "Min": [0], "Max": [5] }
+      },
+      "signing": [
+        "X-OpenWA-Delivery-Id",
+        "X-OpenWA-Event",
+        "X-OpenWA-Idempotency-Key",
+        "X-OpenWA-Retry-Count",
+        "X-OpenWA-Signature",
+        "sha256"
+      ],
+      "filterFields": [
+        "body",
+        "chatId",
+        "fromMe",
+        "hasMedia",
+        "isGroup",
+        "kind",
+        "mentions",
+        "recipient",
+        "sender",
+        "type"
+      ],
+      "filterConditions": 20
+    },
     "messageListPath": "sessions/:sessionId/messages",
     "messageListQueries": [
       "after", "chatId", "direction", "from", "inlineMedia", "limit", "messageId",

@@ -34,6 +34,9 @@ const paths = [
   'src/modules/message/album-partial-send.error.ts',
   'src/engine/interfaces/whatsapp-engine.interface.ts',
   'src/modules/message/entities/send-idempotency-key.entity.ts',
+  'src/modules/webhook/webhook.controller.ts',
+  'src/modules/webhook/utils/deliver-once.ts',
+  'src/modules/webhook/filters/filter-types.ts',
 ];
 
 function decorators(node) {
@@ -268,6 +271,16 @@ function methodQueries(source, className, methodName) {
     .sort();
 }
 
+/** Every string literal in the source that `pick` accepts, sorted and without repeats. */
+function stringLiterals(source, pick) {
+  const found = new Set();
+  (function visit(node) {
+    if (ts.isStringLiteral(node) && pick(node)) found.add(node.text);
+    ts.forEachChild(node, visit);
+  })(source);
+  return [...found].sort();
+}
+
 function conflictExceptionContract(source, className) {
   const cls = declaration(source, className);
   const extendsConflict = (cls.heritageClauses ?? []).some(
@@ -459,6 +472,9 @@ try {
     albumPartialSendError,
     whatsappEngineInterface,
     sendIdempotencyKeyEntity,
+    sessionWebhooks,
+    deliverOnce,
+    filterTypes,
   ] = sources;
   const capabilityEnum = apiKeyPermissions.statements.find(
     (node) => ts.isEnumDeclaration(node) && node.name.text === 'ApiKeyCapability',
@@ -571,6 +587,33 @@ try {
     apiKeyValidate: route(authValidate, 'AuthValidateController', 'validate', []),
     webhookEvents,
     webhookEventsBounds: createEventsBounds,
+    // What the Trigger itself registers, reads, removes and verifies.
+    triggerWebhook: {
+      ...Object.fromEntries(
+        [
+          ['create', 'Body', 'CreateWebhookDto'],
+          ['findBySession', ['sessionId']],
+          ['findOne', ['sessionId', 'id']],
+          ['delete', ['sessionId', 'id']],
+        ].map(([name, params, dto]) => [
+          name,
+          route(sessionWebhooks, 'WebhookController', name, params, dto, { includeCapabilities: true }),
+        ]),
+      ),
+      fields: dtoFields(
+        webhook,
+        'CreateWebhookDto',
+        {},
+        ['url', 'secret', 'headers', 'filters', 'retryCount'],
+        ['MinLength', 'MaxCodePoints', 'Min', 'Max'],
+      ),
+      signing: stringLiterals(deliverOnce, (n) => /^(X-OpenWA-|sha\d)/.test(n.text)),
+      filterFields: stringLiterals(
+        filterTypes,
+        (n) => ts.isPropertyAssignment(n.parent) && n.parent.name.getText() === 'field',
+      ),
+      filterConditions: validationArgument(initializer(filterTypes, 'MAX_CONDITIONS')),
+    },
     messageListPath: messagePath,
     messageListQueries: list.parameters
       .flatMap((p) =>
