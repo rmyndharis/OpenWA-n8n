@@ -241,7 +241,7 @@ function upstreamSources() {
         @Get() getMessages(${contract.messageListQueries.map((q, i) => `@Query('${q}') q${i}?: string`).join(',')}) {}
         @ChatScoped('fenced') @Get(':chatId/:messageId/receipts')
         getReceipts(@Param('sessionId') sessionId: string, @Param('chatId') chatId: string, @Param('messageId') messageId: string) {}
-        ${contract.idempotentSendPaths.map((p, i) => {
+        ${Object.entries(contract.messageWriteRoles).map(([p, role], i) => {
           const method =
             p === 'send-text'
               ? 'sendText'
@@ -260,11 +260,12 @@ function upstreamSources() {
                   : '';
           const extra =
             p === 'send-album'
-              ? "@ChatScoped('fenced') @RequireRole(ApiKeyRole.OPERATOR) "
+              ? "@ChatScoped('fenced') "
               : p === 'send-template'
-                ? "@ChatScoped('fenced') @Capability(ApiKeyCapability.MESSAGES_SEND, ApiKeyCapability.TEMPLATES_READ) @RequireRole(ApiKeyRole.OPERATOR) "
+                ? "@ChatScoped('fenced') @Capability(ApiKeyCapability.MESSAGES_SEND, ApiKeyCapability.TEMPLATES_READ) "
                 : '';
-          return `${extra}@Post('${p}') @IdempotentSend() ${method}(${parameter}) {}`;
+          const once = contract.idempotentSendPaths.includes(p) ? ' @IdempotentSend()' : '';
+          return `${extra}@RequireRole(${role}) @Post('${p}')${once} ${method}(${parameter}) {}`;
         }).join('\n')}
       }`,
     'src/modules/message/entities/send-idempotency-key.entity.ts': `
@@ -697,6 +698,9 @@ for (const [label, file, before, after] of [
   ['search query field', 'src/modules/search/dto/search-query.dto.ts', 'match?: SearchMatch;', ''],
   ['search query validation', 'src/modules/search/search.controller.ts', '@Query() dto: SearchQueryDto', '@Query() dto: unknown'],
   ['search query extraction', 'src/modules/search/search.controller.ts', '@Query() dto: SearchQueryDto', "@Query('q') dto: SearchQueryDto"],
+  ['send text role', 'src/modules/message/message.controller.ts', "@RequireRole(ApiKeyRole.OPERATOR) @Post('send-text')", "@RequireRole(ApiKeyRole.ADMIN) @Post('send-text')"],
+  ['send image role', 'src/modules/message/message.controller.ts', "@RequireRole(ApiKeyRole.OPERATOR) @Post('send-image')", "@RequireRole(ApiKeyRole.ADMIN) @Post('send-image')"],
+  ['validator the checker does not know', 'src/modules/webhook/dto/webhook.dto.ts', '@MinLength(1) @MaxLength(128) sessionId?: string;', '@IsUUID() @MinLength(1) @MaxLength(128) sessionId?: string;'],
   ['send text body extraction', 'src/modules/message/message.controller.ts', '@Body() dto: SendTextMessageDto', "@Body('payload') dto: SendTextMessageDto"],
   ['send text body validation', 'src/modules/message/message.controller.ts', '@Body() dto: SendTextMessageDto', '@Body() dto: unknown'],
   ['event catalog', 'src/modules/webhook/dto/webhook.dto.ts', '"event.response",', ''],

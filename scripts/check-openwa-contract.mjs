@@ -105,14 +105,31 @@ function stringArray(source, name) {
   });
 }
 
-function dtoFields(source, name, constants = {}, selected, allowedValidators) {
-  const validators = allowedValidators ?? [
-    'IsOptional', 'IsString', 'IsArray', 'IsObject', 'IsInt', 'MinLength', 'MaxLength', 'ArrayMinSize',
-    'ArrayMaxSize', 'Min', 'Max', 'IsNotEmpty', 'IsIn', 'NoNulCharacter', 'Matches', 'IsMediaUrl',
-  ];
+const VALIDATORS = [
+  'IsOptional', 'IsString', 'IsArray', 'IsObject', 'IsInt', 'MinLength', 'MaxLength', 'ArrayMinSize',
+  'ArrayMaxSize', 'Min', 'Max', 'IsNotEmpty', 'IsIn', 'NoNulCharacter', 'Matches', 'IsMediaUrl',
+];
+/** Decorators dtoFields may leave out of a field. One named nowhere is a new rule upstream, and is refused. */
+const UNCOMPARED = [
+  'ApiProperty', 'ApiPropertyOptional', 'ArrayUnique', 'IsBoolean', 'IsDateString', 'IsEnum', 'IsHeaderMap',
+  'IsNumber', 'IsUrl', 'IsValidWebhookFilters', 'MaxCodePoints', 'ToStrictArray', 'ToStrictBoolean',
+  'ToStrictNumber', 'ToStrictString', 'Type', 'Validate', 'ValidateIf', 'ValidateNested',
+];
+
+function dtoFields(source, name, constants = {}, selected, validators = VALIDATORS) {
+  const fields = declaration(source, name).members.filter(ts.isPropertyDeclaration)
+    .filter((field) => !selected || selected.includes(field.name.getText()));
+  for (const field of fields) {
+    for (const { expression: d } of ts.getDecorators(field) ?? []) {
+      const decorator = (ts.isCallExpression(d) ? d.expression : d).getText();
+      assert(
+        [...VALIDATORS, ...UNCOMPARED].includes(decorator),
+        `Unknown decorator ${decorator} on ${name}.${field.name.getText()}`,
+      );
+    }
+  }
   return Object.fromEntries(
-    declaration(source, name).members.filter(ts.isPropertyDeclaration)
-      .filter((field) => !selected || selected.includes(field.name.getText()))
+    fields
       .map((field) => [field.name.getText(), Object.fromEntries(
         (ts.getDecorators(field) ?? []).map((d) => d.expression)
           .filter((d) => ts.isCallExpression(d) && validators.includes(d.expression.getText()))
@@ -565,7 +582,6 @@ try {
   );
   const partialSendCodeNode = initializer(albumPartialSendError, 'ALBUM_PARTIALLY_SENT');
   assert(ts.isStringLiteral(partialSendCodeNode), 'Missing ALBUM_PARTIALLY_SENT code');
-  route(message, 'MessageController', 'sendText', 'Body', 'SendTextMessageDto');
   const messageController = declaration(message, 'MessageController');
   const statusControllerDecl = declaration(statusController, 'StatusController');
   const webhookController = declaration(webhooksList, 'WebhooksListController');
@@ -632,6 +648,17 @@ try {
       'UQ_send_idempotency_keys_session_apikey_key',
       ['sessionId', 'apiKeyId', 'idempotencyKey'],
     ),
+    messageWriteRoles: Object.fromEntries(
+      methods
+        .map(decorators)
+        .filter((found) => found.some((d) => d.name === 'Post'))
+        .map((found) => [
+          found.find((d) => d.name === 'Post').args[0],
+          found.find((d) => d.name === 'RequireRole')?.args[0] ?? null,
+        ])
+        .sort(([a], [b]) => a.localeCompare(b)),
+    ),
+    sendText: route(message, 'MessageController', 'sendText', 'Body', 'SendTextMessageDto'),
     sendTemplate: route(message, 'MessageController', 'sendTemplate', 'Body', 'SendTemplateMessageDto', {
       includeChatScope: true,
       includeIdempotent: true,

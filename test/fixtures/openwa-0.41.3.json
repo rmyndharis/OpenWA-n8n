@@ -83,6 +83,36 @@
       "unique": true,
       "fields": { "sessionId": "string", "apiKeyId": "string", "idempotencyKey": "string" }
     },
+    "messageWriteRoles": {
+      "batch/:batchId/cancel": "ApiKeyRole.OPERATOR",
+      "click-button": "ApiKeyRole.OPERATOR",
+      "delete": "ApiKeyRole.OPERATOR",
+      "edit": "ApiKeyRole.OPERATOR",
+      "forward": "ApiKeyRole.OPERATOR",
+      "pin": "ApiKeyRole.OPERATOR",
+      "react": "ApiKeyRole.OPERATOR",
+      "reply": "ApiKeyRole.OPERATOR",
+      "send-album": "ApiKeyRole.OPERATOR",
+      "send-audio": "ApiKeyRole.OPERATOR",
+      "send-bulk": "ApiKeyRole.OPERATOR",
+      "send-contact": "ApiKeyRole.OPERATOR",
+      "send-document": "ApiKeyRole.OPERATOR",
+      "send-image": "ApiKeyRole.OPERATOR",
+      "send-location": "ApiKeyRole.OPERATOR",
+      "send-poll": "ApiKeyRole.OPERATOR",
+      "send-sticker": "ApiKeyRole.OPERATOR",
+      "send-template": "ApiKeyRole.OPERATOR",
+      "send-text": "ApiKeyRole.OPERATOR",
+      "send-video": "ApiKeyRole.OPERATOR",
+      "star": "ApiKeyRole.OPERATOR",
+      "unpin": "ApiKeyRole.OPERATOR",
+      "vote-poll": "ApiKeyRole.OPERATOR"
+    },
+    "sendText": {
+      "method": "POST",
+      "path": "sessions/:sessionId/messages/send-text",
+      "role": "ApiKeyRole.OPERATOR"
+    },
     "sendTemplate": {
       "method": "POST",
       "path": "sessions/:sessionId/messages/send-template",
