@@ -927,7 +927,7 @@ class OpenWa {
                     default: '[]',
                     required: true,
                     displayOptions: { show: { resource: ['message'], operation: ['sendAlbum'] } },
-                    description: 'Array of 2 to 30 photo objects in send order. Provide each photo as a remote HTTP/HTTPS link or a "base64" field with an image/* "mimetype", plus optional "filename" (max 255 characters) and "caption" (max 1024 characters). Quoted messages and mentions are not supported on album photos.',
+                    description: 'Array of 2 to 30 photo objects in send order. Provide each photo as an http or https "url" or as a "base64" field with an image/* "mimetype", plus optional "filename" (max 255 characters) and "caption" (max 1024 characters). Quoted messages and mentions are not supported on album photos.',
                 },
                 {
                     displayName: "Send Album requires OpenWA 0.34.0 or later on the Baileys engine (whatsapp-web.js answers 501) and sends to contacts or groups only (channels, status, and broadcast lists answer 400). Photos upload sequentially, so set an Idempotency Key to protect retries. If the gateway answers 409 ALBUM_PARTIALLY_SENT after the album header went out, do not resend the whole album: inspect the chat and send only missing photos. The returned <code>albumId</code> names the unaddressable header; use each photo's <code>messageId</code> for reply, forward, react, delete, pin, or star.",

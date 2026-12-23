@@ -951,7 +951,7 @@ export class OpenWa implements INodeType {
         required: true,
         displayOptions: { show: { resource: ['message'], operation: ['sendAlbum'] } },
         description:
-          'Array of 2 to 30 photo objects in send order. Provide each photo as a remote HTTP/HTTPS link or a "base64" field with an image/* "mimetype", plus optional "filename" (max 255 characters) and "caption" (max 1024 characters). Quoted messages and mentions are not supported on album photos.',
+          'Array of 2 to 30 photo objects in send order. Provide each photo as an http or https "url" or as a "base64" field with an image/* "mimetype", plus optional "filename" (max 255 characters) and "caption" (max 1024 characters). Quoted messages and mentions are not supported on album photos.',
       },
       {
         displayName:
