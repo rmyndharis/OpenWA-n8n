@@ -6,6 +6,11 @@ import ts from 'typescript';
 const snapshot = JSON.parse(
   await readFile(new URL('../test/fixtures/openwa-0.42.0.json', import.meta.url), 'utf8'),
 );
+// CI asks which sources to fetch, then passes the directory it fetched them into.
+if (process.argv[2] === '--pinned') {
+  console.log(`repository=${snapshot.repository}\ncommit=${snapshot.commit}`);
+  process.exit(0);
+}
 const paths = [
   'src/modules/webhook/dto/webhook.dto.ts',
   'src/modules/message/message.controller.ts',

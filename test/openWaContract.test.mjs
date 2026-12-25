@@ -554,6 +554,15 @@ for (const [label, answers, refusal] of [
   });
 }
 
+test('the contract checker names the sources it pins, for a runner to fetch', () => {
+  const result = spawnSync(process.execPath, ['scripts/check-openwa-contract.mjs', '--pinned'], {
+    cwd: new URL('..', import.meta.url),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `repository=${snapshot.repository}\ncommit=${snapshot.commit}\n`);
+});
+
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
   const fields = properties.find((p) => p.name === 'keyFields');
   const denied = fields.options.find((p) => p.name === 'deniedPermissions');
