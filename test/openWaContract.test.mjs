@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
 const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.41.4.json', import.meta.url)),
+  readFileSync(new URL('./fixtures/openwa-0.42.0.json', import.meta.url)),
 );
 const { properties } = new OpenWa().description;
 

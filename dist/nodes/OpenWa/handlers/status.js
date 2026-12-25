@@ -36,10 +36,10 @@ const MAX_RECIPIENTS = 256;
  * Reads the optional recipient list shared by all three send operations.
  *
  * WhatsApp Status is never posted to a group, so these are `@c.us`/`@lid` JIDs.
- * The Baileys engine requires an explicit list and honors it. whatsapp-web.js
- * does NOT: it posts to the whole contact list whether a list is given or not,
- * and the server logs a warning when one is supplied. Treat a recipient list as
- * an audience restriction on Baileys only.
+ * The Baileys engine requires an explicit list and posts to it. whatsapp-web.js
+ * cannot limit the audience: OpenWA 0.42.0 or later refuses a post that carries
+ * a list with 501, and an older server ignores the list and posts to the
+ * account's whole status audience.
  */
 function getRecipients(ctx, itemIndex) {
     const recipients = (0, params_1.toStringList)((0, params_1.optionalParam)(ctx, 'statusRecipients', itemIndex), 'Recipients');
