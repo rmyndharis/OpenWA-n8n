@@ -370,7 +370,7 @@ const fields = {
       },
     },
     description:
-      "Who may see this status (max 256, @c.us with the country code or @lid, never a group). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Required on the Baileys engine, which is the only engine that honors it. On whatsapp-web.js the list is ignored and the status goes to that account's usual status audience regardless, so do not rely on it to limit who sees it there.",
+      "Who may see this status (max 256, @c.us with the country code or @lid, never a group). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Required on the Baileys engine, which is the only engine that takes it. On whatsapp-web.js leave it empty: OpenWA 0.42.0 or later refuses a status with recipients (501, nothing is posted), and an older server ignores the list and posts to that account's usual status audience.",
   },
   statusIdempotencyKey: {
     displayName: 'Idempotency Key',

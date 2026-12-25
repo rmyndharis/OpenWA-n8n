@@ -1,6 +1,6 @@
 {
-  "version": "0.41.4",
-  "commit": "6f4f61f07a2200af8f84a2956090c6ba618e689d",
+  "version": "0.42.0",
+  "commit": "e16fa522ed5bd6920e995140adaa9d5a276cab1d",
   "repository": "rmyndharis/OpenWA",
   "contract": {
     "webhookEvents": [
