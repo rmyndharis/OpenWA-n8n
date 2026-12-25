@@ -9,6 +9,11 @@ import {
   readLinkPreview,
   toQueryParams,
   asText,
+  LEAVE_UNSET,
+  clearingAsked,
+  groupsOptionalFields,
+  optionalParam,
+  storedOptionalParam,
 } from './params';
 import type { RequestSpec } from './types';
 
@@ -60,6 +65,82 @@ function quietHoursSetting(
 }
 
 /**
+ * The session settings of the Config Fields collection as the config route takes them:
+ * null resets a key to its default. `remedy` says what to do about a field that was
+ * added and holds no value.
+ */
+function sessionConfigBody(
+  this: IExecuteFunctions,
+  itemIndex: number,
+  remedy: string,
+): Record<string, unknown> {
+  const fields = this.getNodeParameter('sessionConfigFields', itemIndex, {}) as {
+    autoRejectCalls?: boolean;
+    linkPreview?: string | boolean;
+    maxReconnectAttempts?: number;
+    quietHours?: { settings?: IDataObject };
+    reconnectBaseDelay?: number;
+  };
+  // A PATCH merges: an absent key leaves the stored value alone, and an explicit
+  // null resets it to the default. A field that resolved to nothing is neither, so
+  // it is refused rather than dropped (undefined) or sent as a reset (null).
+  assertFieldsResolved(
+    this,
+    fields as IDataObject,
+    {
+      autoRejectCalls: 'Auto Reject Calls',
+      linkPreview: 'Link Preview',
+      maxReconnectAttempts: 'Max Reconnect Attempts',
+      quietHours: 'Quiet Hours',
+      reconnectBaseDelay: 'Reconnect Base Delay',
+    },
+    remedy,
+    itemIndex,
+  );
+  const body: Record<string, unknown> = {};
+  // The unlimited case needs a sentinel because no in-range number expresses it.
+  if (fields.autoRejectCalls !== undefined) {
+    body.autoRejectCalls = fields.autoRejectCalls;
+  }
+  if (fields.linkPreview !== undefined) {
+    body.linkPreview = readLinkPreview(this, fields.linkPreview, itemIndex);
+  }
+  if (fields.maxReconnectAttempts !== undefined) {
+    // -1 is the node's "back to unlimited" sentinel; the server spells that null,
+    // and no in-range number expresses it. 0 is a real value meaning never reconnect.
+    // Coerced first because the server's own DTO takes a numeric string, and
+    // because comparing a raw string against 0 below would read Number('') and
+    // Number(null) as the real value 0 rather than as missing input.
+    const text = asText(fields.maxReconnectAttempts, 'Max Reconnect Attempts');
+    const cap = text === '' ? Number.NaN : Number(text);
+    if (!Number.isInteger(cap) || cap < -1 || cap > 20) {
+      throw new NodeOperationError(
+        this.getNode(),
+        'Max Reconnect Attempts must be an integer between -1 and 20',
+        { itemIndex },
+      );
+    }
+    body.maxReconnectAttempts = cap === -1 ? null : cap;
+  }
+  if (fields.quietHours !== undefined) {
+    body.quietHours = quietHoursSetting.call(this, fields.quietHours.settings ?? {}, itemIndex);
+  }
+  if (fields.reconnectBaseDelay !== undefined) {
+    const text = asText(fields.reconnectBaseDelay, 'Reconnect Base Delay');
+    const delay = text === '' ? Number.NaN : Number(text);
+    if (!Number.isInteger(delay) || delay < 1000 || delay > 300000) {
+      throw new NodeOperationError(
+        this.getNode(),
+        'Reconnect Base Delay must be an integer between 1000 and 300000 milliseconds',
+        { itemIndex },
+      );
+    }
+    body.reconnectBaseDelay = delay;
+  }
+  return body;
+}
+
+/**
  * Refuses a proxy URL the server's `@IsUrl` would reject, so a typo fails in the
  * editor rather than as a 504 half a minute into a Start that never produces a QR.
  * Deliberately looser than the server on the host itself: `require_tld: false` and
@@ -106,53 +187,66 @@ export async function buildSessionRequest(
       });
     }
     body.name = sessionName;
-    const rawConfig: unknown = this.getNodeParameter('sessionConfig', itemIndex, '');
-    assertResolved(
-      this,
-      rawConfig,
-      this.getNode().parameters.sessionConfig,
-      'Session config',
-      'For a session without one, leave the field empty.',
-      itemIndex,
-    );
-    let parsedConfig: unknown;
-    try {
-      parsedConfig = parseJsonParam(rawConfig);
-    } catch {
-      throw new NodeOperationError(this.getNode(), 'Session config must be valid JSON', {
+    if (groupsOptionalFields(this)) {
+      // The typed fields of Update Config. There null resets a key to its default,
+      // which a new session has anyway, so such a key is left out.
+      const config = Object.fromEntries(
+        Object.entries(sessionConfigBody.call(this, itemIndex, LEAVE_UNSET)).filter(
+          ([, value]) => value !== null,
+        ),
+      );
+      if (Object.keys(config).length > 0) {
+        body.config = config;
+      }
+    } else {
+      const rawConfig: unknown = this.getNodeParameter('sessionConfig', itemIndex, '');
+      assertResolved(
+        this,
+        rawConfig,
+        this.getNode().parameters.sessionConfig,
+        'Session config',
+        'For a session without one, leave the field empty.',
         itemIndex,
-      });
-    }
-    if (parsedConfig !== undefined) {
-      if (
-        typeof parsedConfig !== 'object' ||
-        parsedConfig === null ||
-        Array.isArray(parsedConfig)
-      ) {
-        throw new NodeOperationError(
-          this.getNode(),
-          'Session config must be a JSON object (e.g. {"autoRejectCalls":true})',
-          { itemIndex },
-        );
+      );
+      let parsedConfig: unknown;
+      try {
+        parsedConfig = parseJsonParam(rawConfig);
+      } catch {
+        throw new NodeOperationError(this.getNode(), 'Session config must be valid JSON', {
+          itemIndex,
+        });
       }
-      const configBytes = Buffer.byteLength(JSON.stringify(parsedConfig));
-      if (configBytes > MAX_SESSION_CONFIG_BYTES) {
-        throw new NodeOperationError(
-          this.getNode(),
-          `Session config cannot exceed ${MAX_SESSION_CONFIG_BYTES} bytes when serialized as JSON (got ${configBytes} bytes)`,
-          { itemIndex },
-        );
+      if (parsedConfig !== undefined) {
+        if (
+          typeof parsedConfig !== 'object' ||
+          parsedConfig === null ||
+          Array.isArray(parsedConfig)
+        ) {
+          throw new NodeOperationError(
+            this.getNode(),
+            'Session config must be a JSON object (e.g. {"autoRejectCalls":true})',
+            { itemIndex },
+          );
+        }
+        const configBytes = Buffer.byteLength(JSON.stringify(parsedConfig));
+        if (configBytes > MAX_SESSION_CONFIG_BYTES) {
+          throw new NodeOperationError(
+            this.getNode(),
+            `Session config cannot exceed ${MAX_SESSION_CONFIG_BYTES} bytes when serialized as JSON (got ${configBytes} bytes)`,
+            { itemIndex },
+          );
+        }
+        body.config = parsedConfig;
       }
-      body.config = parsedConfig;
     }
     // Omit rather than send '': the DTO validates it as a URL, so a blank value is
     // a 400 while an absent key is the documented "no proxy". A proxy that was asked for
     // and did not arrive would connect the session from the server's own address.
-    const rawProxyUrl: unknown = this.getNodeParameter('proxyUrl', itemIndex, '');
+    const rawProxyUrl: unknown = optionalParam(this, 'proxyUrl', itemIndex);
     assertResolved(
       this,
       rawProxyUrl,
-      this.getNode().parameters.proxyUrl,
+      storedOptionalParam(this, 'proxyUrl'),
       'Proxy URL',
       'For a direct connection, leave the field empty.',
       itemIndex,
@@ -237,8 +331,12 @@ export async function buildSessionRequest(
       // Compared against true rather than read for truthiness: this one toggle
       // DELETES stored configuration, and an expression resolving to the string
       // 'false' is truthy, which would wipe a working proxy on a value that reads
-      // as a refusal.
-      if (this.getNodeParameter('proxyClear', itemIndex, false) === true) {
+      // as a refusal. Version 3 also takes the text 'true' and refuses what is
+      // neither, as its other clearing switches do.
+      const clearProxy = groupsOptionalFields(this)
+        ? clearingAsked(this, 'proxyClear', 'Clear Proxy', itemIndex)
+        : this.getNodeParameter('proxyClear', itemIndex, false) === true;
+      if (clearProxy) {
         return {
           endpoint: `/api/sessions/${sessionId}/proxy`,
           method: 'PATCH',
@@ -263,69 +361,7 @@ export async function buildSessionRequest(
       };
     }
     case 'updateConfig': {
-      const fields = this.getNodeParameter('sessionConfigFields', itemIndex, {}) as {
-        autoRejectCalls?: boolean;
-        linkPreview?: string | boolean;
-        maxReconnectAttempts?: number;
-        quietHours?: { settings?: IDataObject };
-        reconnectBaseDelay?: number;
-      };
-      // A PATCH merges: an absent key leaves the stored value alone, and an explicit
-      // null resets it to the default. A field that resolved to nothing is neither, so
-      // it is refused rather than dropped (undefined) or sent as a reset (null).
-      assertFieldsResolved(
-        this,
-        fields as IDataObject,
-        {
-          autoRejectCalls: 'Auto Reject Calls',
-          linkPreview: 'Link Preview',
-          maxReconnectAttempts: 'Max Reconnect Attempts',
-          quietHours: 'Quiet Hours',
-          reconnectBaseDelay: 'Reconnect Base Delay',
-        },
-        LEAVE_UNCHANGED,
-        itemIndex,
-      );
-      const body: Record<string, unknown> = {};
-      // The unlimited case needs a sentinel because no in-range number expresses it.
-      if (fields.autoRejectCalls !== undefined) {
-        body.autoRejectCalls = fields.autoRejectCalls;
-      }
-      if (fields.linkPreview !== undefined) {
-        body.linkPreview = readLinkPreview(this, fields.linkPreview, itemIndex);
-      }
-      if (fields.maxReconnectAttempts !== undefined) {
-        // -1 is the node's "back to unlimited" sentinel; the server spells that null,
-        // and no in-range number expresses it. 0 is a real value meaning never reconnect.
-        // Coerced first because the server's own DTO takes a numeric string, and
-        // because comparing a raw string against 0 below would read Number('') and
-        // Number(null) as the real value 0 rather than as missing input.
-        const text = asText(fields.maxReconnectAttempts, 'Max Reconnect Attempts');
-        const cap = text === '' ? Number.NaN : Number(text);
-        if (!Number.isInteger(cap) || cap < -1 || cap > 20) {
-          throw new NodeOperationError(
-            this.getNode(),
-            'Max Reconnect Attempts must be an integer between -1 and 20',
-            { itemIndex },
-          );
-        }
-        body.maxReconnectAttempts = cap === -1 ? null : cap;
-      }
-      if (fields.quietHours !== undefined) {
-        body.quietHours = quietHoursSetting.call(this, fields.quietHours.settings ?? {}, itemIndex);
-      }
-      if (fields.reconnectBaseDelay !== undefined) {
-        const text = asText(fields.reconnectBaseDelay, 'Reconnect Base Delay');
-        const delay = text === '' ? Number.NaN : Number(text);
-        if (!Number.isInteger(delay) || delay < 1000 || delay > 300000) {
-          throw new NodeOperationError(
-            this.getNode(),
-            'Reconnect Base Delay must be an integer between 1000 and 300000 milliseconds',
-            { itemIndex },
-          );
-        }
-        body.reconnectBaseDelay = delay;
-      }
+      const body = sessionConfigBody.call(this, itemIndex, LEAVE_UNCHANGED);
       if (Object.keys(body).length === 0) {
         throw new NodeOperationError(
           this.getNode(),

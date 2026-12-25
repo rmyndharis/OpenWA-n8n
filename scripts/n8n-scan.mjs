@@ -1,38 +1,50 @@
-// Runs the n8n Creator Portal community-node scan against the LOCAL source, so
-// lint violations are caught in CI before publishing instead of after the
-// portal rejects the release. It reuses the portal scanner's own analyzePackage
-// (same ESLint ruleset) so this gate tracks whatever the portal enforces.
+// Runs the n8n community-node scan against the LOCAL package, so a rule violation is
+// caught in CI before publishing instead of after n8n sends the release back. It calls
+// the scanner's own local entry, the one behind `npx @n8n/scan-community-package <path>`:
+// the source and the files npm would publish, with the ruleset the scanner ships.
 //
-// The scanner MUST be installed in isolation — its pinned toolchain (TypeScript
-// 7, ESLint 9) conflicts with this project's own devDeps if merged into the same
-// node_modules. CI installs it in a throwaway dir and points here via env:
+// A warning fails this gate as an error does. The scanner itself passes a package that
+// only has warnings, while a verified node has to be free of them.
+//
+// The scanner MUST be installed in isolation: its pinned toolchain conflicts with this
+// project's own devDeps if merged into the same node_modules. CI installs it in a
+// throwaway dir and points here via env:
 //
 //   tmp=$(mktemp -d)
-//   ( cd "$tmp" && npm init -y >/dev/null && npm i --ignore-scripts @n8n/scan-community-package@beta )
-//   N8N_SCANNER_PATH="$tmp/node_modules/@n8n/scan-community-package/scanner/scanner.mjs" \
+//   ( cd "$tmp" && npm init -y >/dev/null && npm i --ignore-scripts @n8n/scan-community-package@1.9.0 )
+//   N8N_SCANNER_PATH="$tmp/node_modules/@n8n/scan-community-package/dist/scanner.js" \
 //     node scripts/n8n-scan.mjs
 //
 // (--ignore-scripts skips a native module the scanner pulls in but never uses for linting.)
 //
-// Newer scanner releases (0.44.0 and 1.3.0 checked) keep the entry at dist/scanner.js and export
-// lintDirectory in place of analyzePackage. This script takes either, so only the path changes.
-//
-// The published scanner also lints the built tarball's *.js, but CI already
-// verifies dist/ matches source (git diff), so linting the source leg here is
-// sufficient.
+// The published files are the committed dist/, which CI separately holds equal to a
+// fresh build. The two checks the scanner skips for a local path, npm provenance and
+// the attested source repository, only exist once a version is published.
 const scannerPath =
-  process.env.N8N_SCANNER_PATH ?? '@n8n/scan-community-package/scanner/scanner.mjs';
-const scanner = await import(scannerPath);
-const { SOURCE_FILE_PATTERNS } = scanner;
-const analyze = scanner.analyzePackage ?? scanner.lintDirectory;
+  process.env.N8N_SCANNER_PATH ?? '@n8n/scan-community-package/dist/scanner.js';
+const { analyzeLocalPackage } = await import(scannerPath);
 
 const target = process.argv[2] ?? process.cwd();
-const result = await analyze(target, SOURCE_FILE_PATTERNS);
+const result = await analyzeLocalPackage(target);
 
 if (!result.passed) {
-  console.error('n8n community-node scan failed\n');
+  console.error('\nn8n community-node scan failed\n');
   console.error(result.details ?? result.message ?? 'unknown error');
   process.exit(1);
 }
 
-console.log('n8n community-node scan passed');
+// A scanner that reports no warning list would pass anything below.
+if (!Array.isArray(result.warnings)) {
+  console.error('\nThe scanner returned no warning list. Use the version pinned in ci.yml.');
+  process.exit(1);
+}
+
+if (result.warnings.length > 0) {
+  console.error(`\nn8n community-node scan: ${result.warnings.length} warning(s)\n`);
+  for (const { origin, file, line, rule, message } of result.warnings) {
+    console.error(`${file}:${line} (${origin})  ${rule}\n  ${message}`);
+  }
+  process.exit(1);
+}
+
+console.log('\nn8n community-node scan passed with no warning');

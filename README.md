@@ -443,6 +443,15 @@ Expand a resource to see what it offers. Operations that exist on one engine onl
 - A node added while on 1.0.0 got the per-row output without a version of its own, so it returns to the whole array on upgrade; delete and re-add it to move it to version 2.
 - Routes that answer an envelope, such as Message > List and System > Search, keep their shape on both versions, because flattening them would drop `total` and the other envelope fields.
 
+**Optional fields and node version 3.** A newly added node is version 3. It keeps the optional fields of an operation under **Additional Fields** (Caption, Idempotency Key, Mentions, Quoted Message ID and the rest), where versions 1 and 2 show them at the top level. Its lists are per row, as on version 2. A node saved in a workflow keeps its version and its fields across package upgrades, so an existing workflow sends what it sent before; delete and re-add a node to move it to version 3.
+
+- **Clearing is a switch.** Where an empty field means something of its own on versions 1 and 2, version 3 asks for that meaning by name and the field itself must hold a value: **Remove Reaction** (Message > React), **Clear Vote** (Message > Vote Poll), **Clear Description** (Group > Update Description), **Clear Member Label** (Group > Set Member Label), **All Pending Requests** (Group > Approve and Reject Membership Requests), **Unmute** (Chat > Mute) and **Clear Status** (Profile > Set Status). Session > Update Proxy works this way on every version, through **Clear Proxy**; on version 3 its Proxy URL is a required field like the others. A switch set from an expression takes true or false, as a boolean or as text, and the node refuses any other result instead of guessing. n8n keeps the field on screen for such a switch, and it then needs a value or an expression of its own.
+- **Message > Send Template** names the template one way, **By ID** or **By Name**, and takes its variables as rows of name and value. **Specify Variables > Using JSON** keeps the JSON object.
+- **Session > Create** takes the session settings as the typed **Config Fields** of Update Config in place of a JSON object, so it sets the five settings the server reads and nothing else.
+- **Webhook > Create** keeps Webhook Secret, and **Automation Rule > Create** keeps Conditions, among their **Additional Fields**.
+- **Message > Send Document** without a Filename takes the name from the URL or the binary file and falls back to `document.pdf`. Versions 1 and 2 prefill `document.pdf`.
+- **A required field left empty** is reported by n8n before the workflow runs, and n8n 2 does not publish a workflow that has one. On version 3 that covers the fields above. On every version it covers **Webhook > Create** with no event selected, which the node refused at run time before.
+
 **Failed items.** With **On Error** set to *Continue (using error output)*, a failed item reaches the error output with the input item's fields and an `error` that ends with the gateway's own reason, so an input field such as `message` is still there for a retry. With *Continue (regular output)* it stays on the main output as `error` plus that reason under `description`.
 
 What the gateway adds to a reason comes along: `code`, `reason` and `retryAfterSeconds` of a paced send, for example, or `albumId` and `sent` of an album that went out in part. On the main output they are fields of the item. On the error output, which takes `error` alone, they follow the reason as text: `(code: SEND_PACING_LIMITED, reason: quiet_hours, retryAfterSeconds: 32400)`.
@@ -606,7 +615,7 @@ Starts a workflow when the selected events arrive on your session. The node regi
 
 ### Server-side filters
 
-The Trigger's optional **Filters** field is registered with the webhook, so the gateway drops non-matching events before delivering them and they never start a workflow execution. Supply it as JSON:
+The Trigger's optional **Filters** field (under **Options** on a Trigger of version 2, which a newly added Trigger is) is registered with the webhook, so the gateway drops non-matching events before delivering them and they never start a workflow execution. Supply it as JSON:
 
 ```json
 { "conditions": [{ "field": "kind", "operator": "is", "value": ["individual"] }] }
@@ -625,7 +634,7 @@ This one keeps direct chats only.
 
 ### Signature verification
 
-The Trigger has an optional **Webhook Secret**. When set, the secret is registered with OpenWA at webhook creation, and OpenWA signs every delivery with HMAC-SHA256 in the `X-OpenWA-Signature: sha256=<hex>` header. The node verifies each delivery against the raw request body and rejects (HTTP 401) any that fail.
+The Trigger has an optional **Webhook Secret**, under **Options** on a Trigger of version 2. When set, the secret is registered with OpenWA at webhook creation, and OpenWA signs every delivery with HMAC-SHA256 in the `X-OpenWA-Signature: sha256=<hex>` header. The node verifies each delivery against the raw request body and rejects (HTTP 401) any that fail.
 
 Leave it empty to skip verification, in which case anyone who knows the Trigger's URL can start the workflow, so set one when the n8n instance is reachable from outside. The signature covers the body only and OpenWA sends no signed timestamp header, so a captured delivery can be replayed unless the workflow de-duplicates on `idempotencyKey`.
 
@@ -841,7 +850,7 @@ npm test             # build, then run the unit tests (route mapping, guards, tr
 
 - Linting uses the legacy `.eslintrc.js`, which extends `eslint:recommended`. It is the only ESLint config in the repository.
 - The contract check downloads thirty source files from the pinned release commit and compares what they declare: routes, roles, fields, limits, names and error classes. It does not run the gateway, so it cannot tell whether a declared field is ever filled or a declared error ever thrown. It covers the session webhook routes, limits, filter fields and signing the Trigger depends on, `SendIdempotencyKey` per-`(sessionId, apiKeyId, idempotencyKey)` unique scoping, `MessageController.sendTemplate` `MESSAGES_SEND` + `TEMPLATES_READ` capabilities, `WebhooksListController.redriveDeliveryFailures` `@MinLength(1)` `sessionId` plus `403`/`503` responses and `ForbiddenException` scope guard, `StatusController` and `GroupController.create` `@IdempotentSend()`, the `session-start` `relink` query and `SESSION_CREDENTIALS_ON_OTHER_NODE` / `SESSION_CREDENTIALS_SUPERSEDED` conflict exceptions, `pushName` 100 code-point clamp, `sendProduct` SSRF error wrapper, `send-album` route/DTOs, album/HD/`adReferral` message fields, search NUL filter validation, API key capabilities, blocklist and list limit validation, and the credential self-check route. For offline verification, run `npm run check:openwa -- /path/to/OpenWA` against a checkout of v0.41.3. Unit tests use the checked-in fixture and run without an upstream checkout.
-- CI also runs the n8n Creator Portal scanner (see `scripts/n8n-scan.mjs`), which pins the portal's own, newer rule versions.
+- CI also runs n8n's community package scanner on the source and on the built files (see `scripts/n8n-scan.mjs`), at a pinned version, and fails on any warning as well as on any error.
 
 ## Contributing
 

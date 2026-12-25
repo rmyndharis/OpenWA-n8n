@@ -9,6 +9,7 @@ import {
   requireText,
   textLength,
   toStringList,
+  optionalParam,
 } from './params';
 import type { RequestSpec } from './types';
 
@@ -51,10 +52,7 @@ const MAX_RECIPIENTS = 256;
  * an audience restriction on Baileys only.
  */
 function getRecipients(ctx: IExecuteFunctions, itemIndex: number): string[] | undefined {
-  const recipients = toStringList(
-    ctx.getNodeParameter('statusRecipients', itemIndex, ''),
-    'Recipients',
-  );
+  const recipients = toStringList(optionalParam(ctx, 'statusRecipients', itemIndex), 'Recipients');
   if (recipients.length === 0) {
     return undefined;
   }
@@ -70,7 +68,7 @@ function getRecipients(ctx: IExecuteFunctions, itemIndex: number): string[] | un
 
 /** Reads the optional caption shared by the image and video send operations. */
 function getCaption(ctx: IExecuteFunctions, itemIndex: number): string | undefined {
-  const caption = asText(ctx.getNodeParameter('statusCaption', itemIndex, ''), 'Caption');
+  const caption = asText(optionalParam(ctx, 'statusCaption', itemIndex), 'Caption');
   if (!caption) {
     return undefined;
   }
@@ -137,7 +135,7 @@ export async function buildStatusRequest(
         text: requireText(this, 'statusText', 'Status text', itemIndex, MAX_TEXT_LENGTH),
       };
       const backgroundColor = asText(
-        this.getNodeParameter('statusBackgroundColor', itemIndex, ''),
+        optionalParam(this, 'statusBackgroundColor', itemIndex),
         'Background colour',
       );
       if (backgroundColor) {
@@ -207,7 +205,7 @@ export async function buildStatusRequest(
         ),
       };
       const backgroundColor = asText(
-        this.getNodeParameter('statusBackgroundColor', itemIndex, ''),
+        optionalParam(this, 'statusBackgroundColor', itemIndex),
         'Background colour',
       );
       if (backgroundColor) {

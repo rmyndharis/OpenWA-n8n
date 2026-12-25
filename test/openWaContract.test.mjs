@@ -90,6 +90,7 @@ test('OpenWA 0.27.0 group member label, custom link preview thumbnails, and sear
   assert.deepEqual(memberLabel.displayOptions.show, {
     resource: ['group'],
     operation: ['setMemberLabel'],
+    '@version': [1, 2],
   });
 
   const previewOpts = properties.find((p) => p.name === 'customLinkPreview').options;

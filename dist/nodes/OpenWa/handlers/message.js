@@ -195,6 +195,41 @@ function readCustomLinkPreview(itemIndex) {
     return preview;
 }
 /**
+ * The template variables of a version 3 node that gives them as rows of name and
+ * value. Returns undefined when there are none, as an empty JSON field does.
+ */
+function templateVariableRows(ctx, itemIndex) {
+    const rows = (ctx.getNodeParameter('templateVariables', itemIndex, {})
+        ?.variable ?? []);
+    if (rows.length === 0) {
+        return undefined;
+    }
+    const stored = ctx.getNode().parameters.templateVariables
+        ?.variable;
+    const vars = {};
+    const seen = new Set();
+    for (const [index, row] of rows.entries()) {
+        const name = (0, params_1.asText)(row.name, 'Variable name');
+        if (!name) {
+            throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), 'Every variable needs a name', { itemIndex });
+        }
+        if (seen.has(name)) {
+            throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), `Variable ${name} is given twice`, {
+                itemIndex,
+            });
+        }
+        // The server leaves the placeholder in the message for a null, and an expression
+        // that found nothing would send it empty without a word.
+        if (row.value === null) {
+            throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), `Variable ${name} has no value`, { itemIndex });
+        }
+        (0, params_1.assertResolved)(ctx, row.value, stored?.[index]?.value, `Variable ${name}`, 'To send it empty, leave the value empty instead of using an expression.', itemIndex);
+        seen.add(name);
+        vars[name] = String((0, params_1.assertNotOpaque)(ctx, row.value, `Variable ${name}`, itemIndex));
+    }
+    return vars;
+}
+/**
  * A message body, coerced but deliberately NOT trimmed.
  *
  * Coerced because an expression can resolve to a number, which reads as text.
@@ -253,7 +288,7 @@ function fileNameInUrl(url) {
 }
 /** The optional caption of a media send, '' when none, checked against the gateway's cap. */
 function readCaption(ctx, itemIndex) {
-    const caption = (0, params_1.asText)(ctx.getNodeParameter('caption', itemIndex, ''), 'Caption');
+    const caption = (0, params_1.asText)((0, params_1.optionalParam)(ctx, 'caption', itemIndex), 'Caption');
     if ((0, params_1.textLength)(caption) > MAX_CAPTION_LENGTH) {
         throw new n8n_workflow_1.NodeOperationError(ctx.getNode(), `Caption cannot exceed ${MAX_CAPTION_LENGTH} characters`, { itemIndex });
     }
@@ -386,7 +421,7 @@ async function buildMessageRequest(operation, itemIndex) {
         // calls it 'file' with no extension on Baileys. The default stays
         // 'document.pdf' because n8n does not save a default value: a node saved with it
         // would otherwise start naming its files differently.
-        let filename = (0, params_1.asText)(this.getNodeParameter('filename', itemIndex, ''), 'Filename');
+        let filename = (0, params_1.asText)((0, params_1.optionalParam)(this, 'filename', itemIndex), 'Filename');
         if (!filename) {
             let derived = '';
             if (typeof media.url === 'string') {
@@ -415,14 +450,14 @@ async function buildMessageRequest(operation, itemIndex) {
             latitude: this.getNodeParameter('latitude', itemIndex),
             longitude: this.getNodeParameter('longitude', itemIndex),
         };
-        const locationName = (0, params_1.asText)(this.getNodeParameter('locationName', itemIndex, ''), 'Location name');
+        const locationName = (0, params_1.asText)((0, params_1.optionalParam)(this, 'locationName', itemIndex), 'Location name');
         if (locationName) {
             // OpenWA's SendLocationDto uses `description` for the location label.
             body.description = locationName;
         }
         // A separate field from the label: WhatsApp renders `description` as the place
         // name and `address` as the line under it.
-        const address = (0, params_1.asText)(this.getNodeParameter('locationAddress', itemIndex, ''), 'Address');
+        const address = (0, params_1.asText)((0, params_1.optionalParam)(this, 'locationAddress', itemIndex), 'Address');
         if (address) {
             body.address = address;
         }
@@ -449,8 +484,13 @@ async function buildMessageRequest(operation, itemIndex) {
     else if (operation === 'react') {
         endpoint = `/api/sessions/${sessionId}/messages/react`;
         // An empty emoji removes the existing reaction — the field is intentionally sent.
-        const rawEmoji = this.getNodeParameter('emoji', itemIndex, '');
-        (0, params_1.assertResolved)(this, rawEmoji, this.getNode().parameters.emoji, 'Emoji', 'To remove the reaction, leave the field empty.', itemIndex);
+        const removing = (0, params_1.clearingAsked)(this, 'reactionRemove', 'Remove Reaction', itemIndex);
+        const rawEmoji = removing
+            ? ''
+            : (0, params_1.subjectParam)(this, 'emoji', 'Emoji', 'Remove Reaction', itemIndex);
+        if (!removing) {
+            (0, params_1.assertResolved)(this, rawEmoji, this.getNode().parameters.emoji, 'Emoji', 'To remove the reaction, leave the field empty.', itemIndex);
+        }
         body = {
             chatId,
             messageId: (0, params_1.requireText)(this, 'messageId', 'Message ID', itemIndex),
@@ -505,10 +545,23 @@ async function buildMessageRequest(operation, itemIndex) {
         endpoint = `/api/sessions/${sessionId}/messages/send-template`;
         body = { chatId };
         // The API takes either a template id or a template name, not both.
-        const templateId = (0, params_1.asText)(this.getNodeParameter('sendTemplateId', itemIndex, ''), 'Template ID');
-        const templateName = (0, params_1.asText)(this.getNodeParameter('sendTemplateName', itemIndex, ''), 'Template name');
+        // Version 3 names the template one way, chosen with Template. Versions 1 and 2
+        // show both fields, and the ID wins.
+        const grouped = (0, params_1.groupsOptionalFields)(this);
+        const byName = grouped && this.getNodeParameter('sendTemplateBy', itemIndex, 'id') === 'name';
+        const templateId = byName
+            ? ''
+            : (0, params_1.asText)(this.getNodeParameter('sendTemplateId', itemIndex, ''), 'Template ID');
+        const templateName = grouped && !byName
+            ? ''
+            : (0, params_1.asText)(this.getNodeParameter('sendTemplateName', itemIndex, ''), 'Template name');
         if (!templateId && !templateName) {
-            throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Provide either a Template ID or a Template Name', { itemIndex });
+            const missing = !grouped
+                ? 'Provide either a Template ID or a Template Name'
+                : byName
+                    ? 'Template Name cannot be empty'
+                    : 'Template ID cannot be empty';
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), missing, { itemIndex });
         }
         if (templateId) {
             body.templateId = templateId;
@@ -517,16 +570,27 @@ async function buildMessageRequest(operation, itemIndex) {
             body.templateName = templateName;
         }
         // Without its variables the message goes out with the placeholders in it.
-        const rawVars = this.getNodeParameter('templateVars', itemIndex, '');
-        (0, params_1.assertResolved)(this, rawVars, this.getNode().parameters.templateVars, 'Template variables', 'For a template without variables, leave the field empty.', itemIndex);
         let parsedVars;
-        try {
-            parsedVars = (0, jsonParam_1.parseJsonParam)(rawVars);
+        if (grouped && this.getNodeParameter('templateVarsMode', itemIndex, 'fields') !== 'json') {
+            parsedVars = templateVariableRows(this, itemIndex);
         }
-        catch {
-            throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Template variables must be valid JSON', {
-                itemIndex,
-            });
+        else {
+            const rawVars = this.getNodeParameter('templateVars', itemIndex, '');
+            (0, params_1.assertResolved)(this, rawVars, this.getNode().parameters.templateVars, 'Template variables', grouped
+                ? 'For a template without variables, set Specify Variables to Using Fields Below.'
+                : 'For a template without variables, leave the field empty.', itemIndex);
+            try {
+                parsedVars = (0, jsonParam_1.parseJsonParam)(rawVars);
+            }
+            catch {
+                throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Template variables must be valid JSON', {
+                    itemIndex,
+                });
+            }
+            // Version 3 shows this field only when JSON was asked for, so it must hold some.
+            if (parsedVars === undefined && grouped) {
+                throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Variables (JSON) is empty. Give a JSON object, or set Specify Variables to Using Fields Below.', { itemIndex });
+            }
         }
         if (parsedVars !== undefined) {
             if (typeof parsedVars !== 'object' || parsedVars === null || Array.isArray(parsedVars)) {
@@ -592,9 +656,18 @@ async function buildMessageRequest(operation, itemIndex) {
     }
     else if (operation === 'votePoll') {
         endpoint = `/api/sessions/${sessionId}/messages/vote-poll`;
-        const rawSelections = this.getNodeParameter('pollVoteOptions', itemIndex, '');
-        (0, params_1.assertResolved)(this, rawSelections, this.getNode().parameters.pollVoteOptions, 'Selected Options', 'To clear the vote, leave the field empty.', itemIndex);
+        const clearing = (0, params_1.clearingAsked)(this, 'pollVoteClear', 'Clear Vote', itemIndex);
+        const rawSelections = clearing
+            ? ''
+            : (0, params_1.subjectParam)(this, 'pollVoteOptions', 'Selected Options', 'Clear Vote', itemIndex);
+        if (!clearing) {
+            (0, params_1.assertResolved)(this, rawSelections, this.getNode().parameters.pollVoteOptions, 'Selected Options', 'To clear the vote, leave the field empty.', itemIndex);
+        }
         const selections = (0, params_1.toStringList)(rawSelections, 'Selected Options');
+        // A list of separators alone parses to no option, which the server reads as a clearing.
+        if (!clearing && selections.length === 0 && (0, params_1.groupsOptionalFields)(this)) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Selected Options names no option. To withdraw the vote, turn on Clear Vote.', { itemIndex });
+        }
         if (selections.length > MAX_POLL_VOTE_OPTIONS) {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), `A vote can select at most ${MAX_POLL_VOTE_OPTIONS} options (got ${selections.length})`, { itemIndex });
         }
@@ -616,7 +689,7 @@ async function buildMessageRequest(operation, itemIndex) {
         };
         // Omitted rather than sent blank: the server marks it non-empty and resolves
         // the label from the stored prompt when it is absent.
-        const text = (0, params_1.asText)(this.getNodeParameter('buttonText', itemIndex, ''), 'Button Text');
+        const text = (0, params_1.asText)((0, params_1.optionalParam)(this, 'buttonText', itemIndex), 'Button Text');
         if (text) {
             body.text = text;
         }
@@ -628,7 +701,7 @@ async function buildMessageRequest(operation, itemIndex) {
             productId: (0, params_1.requireText)(this, 'productId', 'Product ID', itemIndex),
         };
         // The wire field really is called `body`, inside the request body object.
-        const productBody = (0, params_1.asText)(this.getNodeParameter('productBody', itemIndex, ''), 'Body');
+        const productBody = (0, params_1.asText)((0, params_1.optionalParam)(this, 'productBody', itemIndex), 'Body');
         if (productBody) {
             body.body = productBody;
         }
@@ -652,7 +725,7 @@ async function buildMessageRequest(operation, itemIndex) {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), e.message, { itemIndex });
         }
         body = { messages };
-        const batchId = (0, params_1.asText)(this.getNodeParameter('batchId', itemIndex, ''), 'Batch ID');
+        const batchId = (0, params_1.asText)((0, params_1.optionalParam)(this, 'batchId', itemIndex), 'Batch ID');
         if (batchId) {
             body.batchId = batchId;
         }
@@ -687,7 +760,7 @@ async function buildMessageRequest(operation, itemIndex) {
     // and Send Template and Edit can tag but cannot quote. Neither is derived from
     // the other.
     if (QUOTABLE_SENDS.has(operation)) {
-        const quoted = (0, params_1.asText)(this.getNodeParameter('sendQuotedMessageId', itemIndex, ''), 'Quoted Message ID');
+        const quoted = (0, params_1.asText)((0, params_1.optionalParam)(this, 'sendQuotedMessageId', itemIndex), 'Quoted Message ID');
         if (quoted) {
             body.quotedMessageId = quoted;
         }
@@ -709,7 +782,7 @@ async function buildMessageRequest(operation, itemIndex) {
         operation === 'sendTemplate' ||
         operation === 'reply' ||
         operation === 'edit') {
-        const mentions = (0, params_1.toStringList)(this.getNodeParameter('mentions', itemIndex, ''), 'Mentions');
+        const mentions = (0, params_1.toStringList)((0, params_1.optionalParam)(this, 'mentions', itemIndex), 'Mentions');
         if (mentions.length > 0) {
             // The gateway's 400 for a malformed entry names nothing in production. Only the
             // domain is checked: its rules for the number part have changed before.

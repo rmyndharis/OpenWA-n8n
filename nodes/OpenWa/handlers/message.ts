@@ -11,11 +11,15 @@ import {
   assertKeepsPlaceholders,
   assertNotOpaque,
   assertResolved,
+  clearingAsked,
+  groupsOptionalFields,
   isFullJid,
+  optionalParam,
   readIdempotencyKeyHeader,
   readLinkPreview,
   requireFullJid,
   requireText,
+  subjectParam,
   toQueryParams,
   toStringList,
   asText,
@@ -267,6 +271,52 @@ function readCustomLinkPreview(
 }
 
 /**
+ * The template variables of a version 3 node that gives them as rows of name and
+ * value. Returns undefined when there are none, as an empty JSON field does.
+ */
+function templateVariableRows(
+  ctx: IExecuteFunctions,
+  itemIndex: number,
+): Record<string, string> | undefined {
+  const rows = ((ctx.getNodeParameter('templateVariables', itemIndex, {}) as IDataObject | null)
+    ?.variable ?? []) as IDataObject[];
+  if (rows.length === 0) {
+    return undefined;
+  }
+  const stored = (ctx.getNode().parameters.templateVariables as IDataObject | undefined)
+    ?.variable as IDataObject[] | undefined;
+  const vars: Record<string, string> = {};
+  const seen = new Set<string>();
+  for (const [index, row] of rows.entries()) {
+    const name = asText(row.name, 'Variable name');
+    if (!name) {
+      throw new NodeOperationError(ctx.getNode(), 'Every variable needs a name', { itemIndex });
+    }
+    if (seen.has(name)) {
+      throw new NodeOperationError(ctx.getNode(), `Variable ${name} is given twice`, {
+        itemIndex,
+      });
+    }
+    // The server leaves the placeholder in the message for a null, and an expression
+    // that found nothing would send it empty without a word.
+    if (row.value === null) {
+      throw new NodeOperationError(ctx.getNode(), `Variable ${name} has no value`, { itemIndex });
+    }
+    assertResolved(
+      ctx,
+      row.value,
+      stored?.[index]?.value,
+      `Variable ${name}`,
+      'To send it empty, leave the value empty instead of using an expression.',
+      itemIndex,
+    );
+    seen.add(name);
+    vars[name] = String(assertNotOpaque(ctx, row.value, `Variable ${name}`, itemIndex));
+  }
+  return vars;
+}
+
+/**
  * A message body, coerced but deliberately NOT trimmed.
  *
  * Coerced because an expression can resolve to a number, which reads as text.
@@ -336,7 +386,7 @@ function fileNameInUrl(url: string): string {
 
 /** The optional caption of a media send, '' when none, checked against the gateway's cap. */
 function readCaption(ctx: IExecuteFunctions, itemIndex: number): string {
-  const caption = asText(ctx.getNodeParameter('caption', itemIndex, ''), 'Caption');
+  const caption = asText(optionalParam(ctx, 'caption', itemIndex), 'Caption');
   if (textLength(caption) > MAX_CAPTION_LENGTH) {
     throw new NodeOperationError(
       ctx.getNode(),
@@ -501,7 +551,7 @@ export async function buildMessageRequest(
     // calls it 'file' with no extension on Baileys. The default stays
     // 'document.pdf' because n8n does not save a default value: a node saved with it
     // would otherwise start naming its files differently.
-    let filename = asText(this.getNodeParameter('filename', itemIndex, ''), 'Filename');
+    let filename = asText(optionalParam(this, 'filename', itemIndex), 'Filename');
     if (!filename) {
       let derived = '';
       if (typeof media.url === 'string') {
@@ -531,17 +581,14 @@ export async function buildMessageRequest(
       latitude: this.getNodeParameter('latitude', itemIndex) as number,
       longitude: this.getNodeParameter('longitude', itemIndex) as number,
     };
-    const locationName = asText(
-      this.getNodeParameter('locationName', itemIndex, ''),
-      'Location name',
-    );
+    const locationName = asText(optionalParam(this, 'locationName', itemIndex), 'Location name');
     if (locationName) {
       // OpenWA's SendLocationDto uses `description` for the location label.
       body.description = locationName;
     }
     // A separate field from the label: WhatsApp renders `description` as the place
     // name and `address` as the line under it.
-    const address = asText(this.getNodeParameter('locationAddress', itemIndex, ''), 'Address');
+    const address = asText(optionalParam(this, 'locationAddress', itemIndex), 'Address');
     if (address) {
       body.address = address;
     }
@@ -573,15 +620,20 @@ export async function buildMessageRequest(
   } else if (operation === 'react') {
     endpoint = `/api/sessions/${sessionId}/messages/react`;
     // An empty emoji removes the existing reaction — the field is intentionally sent.
-    const rawEmoji: unknown = this.getNodeParameter('emoji', itemIndex, '');
-    assertResolved(
-      this,
-      rawEmoji,
-      this.getNode().parameters.emoji,
-      'Emoji',
-      'To remove the reaction, leave the field empty.',
-      itemIndex,
-    );
+    const removing = clearingAsked(this, 'reactionRemove', 'Remove Reaction', itemIndex);
+    const rawEmoji: unknown = removing
+      ? ''
+      : subjectParam(this, 'emoji', 'Emoji', 'Remove Reaction', itemIndex);
+    if (!removing) {
+      assertResolved(
+        this,
+        rawEmoji,
+        this.getNode().parameters.emoji,
+        'Emoji',
+        'To remove the reaction, leave the field empty.',
+        itemIndex,
+      );
+    }
     body = {
       chatId,
       messageId: requireText(this, 'messageId', 'Message ID', itemIndex),
@@ -651,20 +703,24 @@ export async function buildMessageRequest(
     endpoint = `/api/sessions/${sessionId}/messages/send-template`;
     body = { chatId };
     // The API takes either a template id or a template name, not both.
-    const templateId = asText(
-      this.getNodeParameter('sendTemplateId', itemIndex, ''),
-      'Template ID',
-    );
-    const templateName = asText(
-      this.getNodeParameter('sendTemplateName', itemIndex, ''),
-      'Template name',
-    );
+    // Version 3 names the template one way, chosen with Template. Versions 1 and 2
+    // show both fields, and the ID wins.
+    const grouped = groupsOptionalFields(this);
+    const byName = grouped && this.getNodeParameter('sendTemplateBy', itemIndex, 'id') === 'name';
+    const templateId = byName
+      ? ''
+      : asText(this.getNodeParameter('sendTemplateId', itemIndex, ''), 'Template ID');
+    const templateName =
+      grouped && !byName
+        ? ''
+        : asText(this.getNodeParameter('sendTemplateName', itemIndex, ''), 'Template name');
     if (!templateId && !templateName) {
-      throw new NodeOperationError(
-        this.getNode(),
-        'Provide either a Template ID or a Template Name',
-        { itemIndex },
-      );
+      const missing = !grouped
+        ? 'Provide either a Template ID or a Template Name'
+        : byName
+          ? 'Template Name cannot be empty'
+          : 'Template ID cannot be empty';
+      throw new NodeOperationError(this.getNode(), missing, { itemIndex });
     }
     if (templateId) {
       body.templateId = templateId;
@@ -672,22 +728,36 @@ export async function buildMessageRequest(
       body.templateName = templateName;
     }
     // Without its variables the message goes out with the placeholders in it.
-    const rawVars: unknown = this.getNodeParameter('templateVars', itemIndex, '');
-    assertResolved(
-      this,
-      rawVars,
-      this.getNode().parameters.templateVars,
-      'Template variables',
-      'For a template without variables, leave the field empty.',
-      itemIndex,
-    );
     let parsedVars: unknown;
-    try {
-      parsedVars = parseJsonParam(rawVars);
-    } catch {
-      throw new NodeOperationError(this.getNode(), 'Template variables must be valid JSON', {
+    if (grouped && this.getNodeParameter('templateVarsMode', itemIndex, 'fields') !== 'json') {
+      parsedVars = templateVariableRows(this, itemIndex);
+    } else {
+      const rawVars: unknown = this.getNodeParameter('templateVars', itemIndex, '');
+      assertResolved(
+        this,
+        rawVars,
+        this.getNode().parameters.templateVars,
+        'Template variables',
+        grouped
+          ? 'For a template without variables, set Specify Variables to Using Fields Below.'
+          : 'For a template without variables, leave the field empty.',
         itemIndex,
-      });
+      );
+      try {
+        parsedVars = parseJsonParam(rawVars);
+      } catch {
+        throw new NodeOperationError(this.getNode(), 'Template variables must be valid JSON', {
+          itemIndex,
+        });
+      }
+      // Version 3 shows this field only when JSON was asked for, so it must hold some.
+      if (parsedVars === undefined && grouped) {
+        throw new NodeOperationError(
+          this.getNode(),
+          'Variables (JSON) is empty. Give a JSON object, or set Specify Variables to Using Fields Below.',
+          { itemIndex },
+        );
+      }
     }
     if (parsedVars !== undefined) {
       if (typeof parsedVars !== 'object' || parsedVars === null || Array.isArray(parsedVars)) {
@@ -761,16 +831,29 @@ export async function buildMessageRequest(
     };
   } else if (operation === 'votePoll') {
     endpoint = `/api/sessions/${sessionId}/messages/vote-poll`;
-    const rawSelections: unknown = this.getNodeParameter('pollVoteOptions', itemIndex, '');
-    assertResolved(
-      this,
-      rawSelections,
-      this.getNode().parameters.pollVoteOptions,
-      'Selected Options',
-      'To clear the vote, leave the field empty.',
-      itemIndex,
-    );
+    const clearing = clearingAsked(this, 'pollVoteClear', 'Clear Vote', itemIndex);
+    const rawSelections: unknown = clearing
+      ? ''
+      : subjectParam(this, 'pollVoteOptions', 'Selected Options', 'Clear Vote', itemIndex);
+    if (!clearing) {
+      assertResolved(
+        this,
+        rawSelections,
+        this.getNode().parameters.pollVoteOptions,
+        'Selected Options',
+        'To clear the vote, leave the field empty.',
+        itemIndex,
+      );
+    }
     const selections = toStringList(rawSelections, 'Selected Options');
+    // A list of separators alone parses to no option, which the server reads as a clearing.
+    if (!clearing && selections.length === 0 && groupsOptionalFields(this)) {
+      throw new NodeOperationError(
+        this.getNode(),
+        'Selected Options names no option. To withdraw the vote, turn on Clear Vote.',
+        { itemIndex },
+      );
+    }
     if (selections.length > MAX_POLL_VOTE_OPTIONS) {
       throw new NodeOperationError(
         this.getNode(),
@@ -795,7 +878,7 @@ export async function buildMessageRequest(
     };
     // Omitted rather than sent blank: the server marks it non-empty and resolves
     // the label from the stored prompt when it is absent.
-    const text = asText(this.getNodeParameter('buttonText', itemIndex, ''), 'Button Text');
+    const text = asText(optionalParam(this, 'buttonText', itemIndex), 'Button Text');
     if (text) {
       body.text = text;
     }
@@ -806,7 +889,7 @@ export async function buildMessageRequest(
       productId: requireText(this, 'productId', 'Product ID', itemIndex),
     };
     // The wire field really is called `body`, inside the request body object.
-    const productBody = asText(this.getNodeParameter('productBody', itemIndex, ''), 'Body');
+    const productBody = asText(optionalParam(this, 'productBody', itemIndex), 'Body');
     if (productBody) {
       body.body = productBody;
     }
@@ -827,7 +910,7 @@ export async function buildMessageRequest(
       throw new NodeOperationError(this.getNode(), (e as Error).message, { itemIndex });
     }
     body = { messages };
-    const batchId = asText(this.getNodeParameter('batchId', itemIndex, ''), 'Batch ID');
+    const batchId = asText(optionalParam(this, 'batchId', itemIndex), 'Batch ID');
     if (batchId) {
       body.batchId = batchId;
     }
@@ -862,7 +945,7 @@ export async function buildMessageRequest(
   // the other.
   if (QUOTABLE_SENDS.has(operation)) {
     const quoted = asText(
-      this.getNodeParameter('sendQuotedMessageId', itemIndex, ''),
+      optionalParam(this, 'sendQuotedMessageId', itemIndex),
       'Quoted Message ID',
     );
     if (quoted) {
@@ -889,7 +972,7 @@ export async function buildMessageRequest(
     operation === 'reply' ||
     operation === 'edit'
   ) {
-    const mentions = toStringList(this.getNodeParameter('mentions', itemIndex, ''), 'Mentions');
+    const mentions = toStringList(optionalParam(this, 'mentions', itemIndex), 'Mentions');
     if (mentions.length > 0) {
       // The gateway's 400 for a malformed entry names nothing in production. Only the
       // domain is checked: its rules for the number part have changed before.

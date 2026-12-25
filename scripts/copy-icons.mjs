@@ -1,5 +1,5 @@
 // Copies the node and credential icons into dist/, next to the compiled files that
-// reference them (`icon: 'file:openwa.svg'` resolves relative to the .js).
+// reference them (a `file:openwa.svg` icon resolves relative to the .js).
 //
 // This replaced a gulpfile whose only job was these three copies. gulp brought 309
 // packages, 53% of the toolchain, to do what fs.cpSync does in one call.

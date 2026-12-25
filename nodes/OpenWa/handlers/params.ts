@@ -700,6 +700,111 @@ export function toStringList(raw: unknown, label: string): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Whether this node keeps its optional fields in collections and asks for a clearing
+ * with a switch, as node version 3 does. Versions 1 and 2 hold those fields at the top
+ * level and read an empty one as the clearing.
+ */
+export function groupsOptionalFields(ctx: Pick<IExecuteFunctions, 'getNode'>): boolean {
+  return ctx.getNode().typeVersion >= 3;
+}
+
+/** The collection and key under which version 3 keeps an optional field. */
+function collectionEntry(name: string): [collection: string, key: string] {
+  if (name === 'webhookSecret') return ['webhookCreateFields', 'secret'];
+  if (name === 'ruleConditions') return ['ruleFields', 'conditions'];
+  return ['additionalFields', name];
+}
+
+/**
+ * Reads an optional field by the name versions 1 and 2 give it. On version 3 it comes
+ * from its collection, where a field that was not added reads as the empty one.
+ */
+export function optionalParam(
+  ctx: IExecuteFunctions,
+  name: string,
+  itemIndex: number,
+  fallback: unknown = '',
+): unknown {
+  if (!groupsOptionalFields(ctx)) {
+    return ctx.getNodeParameter(name, itemIndex, fallback);
+  }
+  const [collection, key] = collectionEntry(name);
+  const fields = ctx.getNodeParameter(collection, itemIndex, {}) as IDataObject | null;
+  return fields && key in fields ? fields[key] : fallback;
+}
+
+/** The same field as n8n stores it, unresolved: an expression is a string starting with '='. */
+export function storedOptionalParam(
+  ctx: Pick<IExecuteFunctions, 'getNode'>,
+  name: string,
+): unknown {
+  const { parameters } = ctx.getNode();
+  if (!groupsOptionalFields(ctx)) {
+    return parameters[name];
+  }
+  const [collection, key] = collectionEntry(name);
+  return (parameters[collection] as IDataObject | undefined)?.[key];
+}
+
+/**
+ * Whether a version 3 node asked for the clearing with its switch. These switches
+ * delete something, so the value has to say which it is: true or false, as a boolean
+ * or as its text. Read for truthiness, the text 'false' would delete; compared against
+ * true alone, the text 'true' would write the field's value where a deletion was asked.
+ * Anything else is refused, an expression that found nothing included. Versions 1 and
+ * 2 have no switch.
+ */
+export function clearingAsked(
+  ctx: IExecuteFunctions,
+  switchName: string,
+  switchLabel: string,
+  itemIndex: number,
+): boolean {
+  if (!groupsOptionalFields(ctx)) {
+    return false;
+  }
+  const value: unknown = ctx.getNodeParameter(switchName, itemIndex, false);
+  const answer = typeof value === 'string' ? value.trim().toLowerCase() : value;
+  if (answer === true || answer === 'true') {
+    return true;
+  }
+  if (answer === false || answer === 'false') {
+    return false;
+  }
+  throw new NodeOperationError(ctx.getNode(), `${switchLabel} must be true or false`, {
+    itemIndex,
+  });
+}
+
+/**
+ * Reads a field whose empty value versions 1 and 2 take for a clearing. Version 3
+ * asks for the clearing with a switch, so there the field must hold a value: an
+ * expression that found nothing cannot pass for the clearing.
+ */
+export function subjectParam(
+  ctx: IExecuteFunctions,
+  name: string,
+  label: string,
+  switchLabel: string,
+  itemIndex: number,
+): unknown {
+  const value = ctx.getNodeParameter(name, itemIndex, '');
+  const blank =
+    value === undefined ||
+    value === null ||
+    (typeof value === 'string' && !value.trim()) ||
+    (Array.isArray(value) && value.length === 0);
+  if (blank && groupsOptionalFields(ctx)) {
+    throw new NodeOperationError(
+      ctx.getNode(),
+      `${label} has no value. Give one, or turn on ${switchLabel}.`,
+      { itemIndex },
+    );
+  }
+  return value;
+}
+
 const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{1,255}$/;
 
 /**
@@ -711,11 +816,11 @@ export function readIdempotencyKeyHeader(
   ctx: IExecuteFunctions,
   itemIndex: number,
 ): Record<string, string> | undefined {
-  const key = ctx.getNodeParameter('idempotencyKey', itemIndex, '');
+  const key = optionalParam(ctx, 'idempotencyKey', itemIndex);
   assertResolved(
     ctx,
     key,
-    ctx.getNode().parameters.idempotencyKey,
+    storedOptionalParam(ctx, 'idempotencyKey'),
     'Idempotency Key',
     'To send without one, leave the field empty.',
     itemIndex,

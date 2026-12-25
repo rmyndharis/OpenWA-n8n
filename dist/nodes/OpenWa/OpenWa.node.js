@@ -55,6 +55,7 @@ const system_1 = require("./handlers/system");
 const template_1 = require("./handlers/template");
 const webhook_1 = require("./handlers/webhook");
 const loadOptions = __importStar(require("./loadOptions"));
+const optionalFields_1 = require("./optionalFields");
 const webhookEvents_1 = require("../shared/webhookEvents");
 const serverUrl_1 = require("../shared/serverUrl");
 /**
@@ -196,21 +197,128 @@ function decodeBinaryErrorBody(error) {
     }
     return error;
 }
+/** The session settings the server reads, as typed fields: Update Config and, from node version 3, Create. */
+const SESSION_CONFIG_OPTIONS = [
+    {
+        displayName: 'Auto Reject Calls',
+        name: 'autoRejectCalls',
+        type: 'boolean',
+        default: false,
+        description: 'Whether to decline every incoming call automatically. Re-read on each call, so it applies immediately. Baileys only: whatsapp-web.js cannot reject a call.',
+    },
+    {
+        displayName: 'Link Preview',
+        name: 'linkPreview',
+        type: 'options',
+        options: [
+            { name: 'Engine Default', value: 'default' },
+            { name: 'Generate a Preview', value: 'yes' },
+            { name: 'No Preview', value: 'no' },
+        ],
+        default: 'default',
+        description: 'The link preview of a Send Text or Send Template that sets neither Link Preview nor a custom preview. Engine Default clears the session setting, so whatsapp-web.js builds one and Baileys sends none. Generate a Preview on Baileys makes the server fetch the first URL in the message before every such send. Applies from the next send, with no restart. Requires OpenWA 0.30.3 or later: an older server refuses the field with 400.',
+    },
+    {
+        displayName: 'Max Reconnect Attempts',
+        name: 'maxReconnectAttempts',
+        type: 'number',
+        typeOptions: { minValue: -1, maxValue: 20 },
+        default: -1,
+        description: 'How many consecutive reconnects the gateway attempts. Use -1 for unlimited, which is the default and the only way back to it once a cap is set. When the cap runs out the session stops in Failed until it is started by hand, and 0 means no gateway reconnect at all. On whatsapp-web.js that covers every reconnect; on Baileys only the one after a logged-out close, since the engine retries a transient drop itself with no cap. Applies from the next Start, not to a reconnect already under way.',
+    },
+    {
+        displayName: 'Quiet Hours',
+        name: 'quietHours',
+        type: 'fixedCollection',
+        typeOptions: { multipleValues: false },
+        default: { settings: {} },
+        description: 'The hours in which the server refuses every send of this session with 429 (code SEND_PACING_LIMITED, reason quiet_hours). Applies from the next send. Requires OpenWA 0.41.3 or later: an older server refuses the field with 400.',
+        options: [
+            {
+                displayName: 'Quiet Hours',
+                name: 'settings',
+                values: [
+                    {
+                        displayName: 'Mode',
+                        name: 'mode',
+                        type: 'options',
+                        options: [
+                            {
+                                name: 'Follow the Server',
+                                value: 'server',
+                                description: "Clear the session's own setting and use SEND_QUIET_HOURS",
+                            },
+                            {
+                                name: 'None',
+                                value: 'none',
+                                description: 'Send at any hour, even when SEND_QUIET_HOURS is set',
+                            },
+                            {
+                                name: 'Set Hours',
+                                value: 'window',
+                                description: 'Give this session hours of its own',
+                            },
+                        ],
+                        default: 'server',
+                    },
+                    {
+                        displayName: 'Start Hour',
+                        name: 'start',
+                        type: 'number',
+                        typeOptions: { minValue: 0, maxValue: 23 },
+                        default: 22,
+                        displayOptions: { show: { mode: ['window'] } },
+                        description: 'Local hour from which sends are refused (0-23)',
+                    },
+                    {
+                        displayName: 'End Hour',
+                        name: 'end',
+                        type: 'number',
+                        typeOptions: { minValue: 0, maxValue: 23 },
+                        default: 7,
+                        displayOptions: { show: { mode: ['window'] } },
+                        description: 'Local hour from which sends are allowed again (0-23). An hour before Start Hour is on the next day.',
+                    },
+                    {
+                        displayName: 'Time Zone',
+                        name: 'timeZone',
+                        type: 'string',
+                        default: '',
+                        placeholder: 'Asia/Jakarta',
+                        displayOptions: { show: { mode: ['window'] } },
+                        description: 'IANA name of the time zone the hours are read in. Leave it empty to use SEND_QUIET_HOURS_TZ, or UTC when the server sets none.',
+                    },
+                ],
+            },
+        ],
+    },
+    {
+        displayName: 'Reconnect Base Delay (Ms)',
+        name: 'reconnectBaseDelay',
+        type: 'number',
+        typeOptions: { minValue: 1000, maxValue: 300000 },
+        default: 5000,
+        description: "Base backoff between the gateway's reconnect attempts, in milliseconds, with the same engine scope as Max Reconnect Attempts. Applies from the next Start.",
+    },
+];
 class OpenWa {
     constructor() {
         this.description = {
             displayName: 'OpenWA',
             name: 'openWa',
-            icon: 'file:openwa.svg',
+            icon: { light: 'file:openwa.svg', dark: 'file:openwa.dark.svg' },
             group: ['transform'],
             // Version 2 emits one item per row for a list route; version 1 keeps the
             // whole array on a single item, as every release before 1.0 did. A node
             // saved in a workflow keeps its version across package upgrades, so the
             // shape an existing workflow was built against survives. 1.0.0 shipped the
             // per-row output under version 1, so a node added on it also falls back.
+            // Version 3 keeps the optional fields in collections and asks for a clearing
+            // with a switch of its own, where versions 1 and 2 show those fields at the top
+            // level and read an empty one as the clearing (see optionalFields.ts).
             // A new node gets the last entry. No defaultVersion on purpose: n8n only
             // adds the Custom API Call entry to the Resource dropdown when it is unset.
-            version: [1, 2],
+            version: [1, 2, 3],
             subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
             description: 'Interact with OpenWA WhatsApp API Gateway',
             defaults: {
@@ -340,6 +448,7 @@ class OpenWa {
                     displayName: 'Relink',
                     name: 'relink',
                     type: 'boolean',
+                    required: true,
                     default: false,
                     displayOptions: {
                         show: { resource: ['session'], operation: ['start'] },
@@ -357,36 +466,35 @@ class OpenWa {
                     },
                     description: 'Unique name for the session (3–50 chars; letters, numbers, and hyphens only)',
                 },
-                {
-                    displayName: 'Session Config (JSON)',
-                    name: 'sessionConfig',
-                    type: 'json',
-                    default: '',
-                    displayOptions: {
-                        show: { resource: ['session'], operation: ['create'] },
-                    },
-                    description: 'Optional session config as a JSON object (at most 16384 bytes when serialized as JSON). The server reads exactly five keys and silently ignores anything else: autoRejectCalls (boolean, default false, Baileys only), maxReconnectAttempts (0-20, default unlimited), reconnectBaseDelay (1000-300000 ms, default 5000), linkPreview (boolean, default unset: the preview of a Send Text or Send Template that sets none; needs OpenWA 0.30.3 or later) and quietHours (such as {"start":22,"end":7,"timeZone":"Asia/Jakarta"} in whole hours, or false for none, default unset: the server\'s own; needs OpenWA 0.41.3 or later). A server older than a key stores it and ignores it. The two reconnect keys bound only the gateway\'s own reconnect: on Baileys the engine retries a transient drop itself, with its own backoff and no cap. On OpenWA 0.24.0 or later, invalid values for these keys are rejected at creation. Reconnect changes apply from the next Start; autoRejectCalls applies to the next incoming call, linkPreview and quietHours to the next send. A proxy belongs in the Proxy URL field and requires ADMIN, not in config. Example: {"autoRejectCalls":true,"maxReconnectAttempts":5}',
-                },
-                {
-                    displayName: 'Proxy URL',
-                    name: 'proxyUrl',
-                    type: 'string',
-                    default: '',
-                    placeholder: 'socks5://127.0.0.1:1080',
-                    displayOptions: {
-                        show: { resource: ['session'], operation: ['create', 'updateProxy'] },
-                    },
-                    description: 'Egress proxy for this session, as a full URL with its scheme (http, https, socks4 or socks5), at most 255 characters. Credentials in the URL work on Baileys with http, https and socks5 (socks4 has no way to send a password); whatsapp-web.js cannot authenticate a SOCKS proxy. A password containing a bare % must be percent-encoded as %25, or OpenWA >= 0.23.6 refuses it. Read the stored value back with Get Proxy, which reports the scheme, host and whether credentials are embedded but never the credentials themselves (server >= 0.23.4; requires an unscoped ADMIN key on OpenWA 0.32.0 or later). Update Proxy writes it without restarting anything, so a change takes effect on the next Start. Setting a proxy at creation or through Update Proxy requires an unscoped ADMIN key; session-scoped keys cannot create sessions or update proxies. An unreachable proxy prevents the QR: whatsapp-web.js Start times out after about 30 seconds, while Baileys Start may succeed and keep retrying.',
-                },
+                optionalFields_1.legacy.sessionConfig,
+                optionalFields_1.legacy.proxyUrl,
                 {
                     displayName: 'Clear Proxy',
                     name: 'proxyClear',
                     type: 'boolean',
+                    required: true,
                     default: false,
                     displayOptions: {
                         show: { resource: ['session'], operation: ['updateProxy'] },
                     },
                     description: 'Whether to remove the stored proxy instead of setting one. The server spells removal as an explicit null, which a text field cannot express, so Proxy URL is ignored while this is on.',
+                },
+                {
+                    displayName: 'Proxy URL',
+                    name: 'proxyUrl',
+                    type: 'string',
+                    required: true,
+                    default: '',
+                    placeholder: 'socks5://127.0.0.1:1080',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['session'],
+                            operation: ['updateProxy'],
+                            proxyClear: [false],
+                        },
+                    },
+                    description: optionalFields_1.legacy.proxyUrl.description,
                 },
                 {
                     displayName: 'Config Fields',
@@ -398,109 +506,7 @@ class OpenWa {
                         show: { resource: ['session'], operation: ['updateConfig'] },
                     },
                     description: 'Only the fields you add are sent. Anything you leave out keeps its stored value.',
-                    options: [
-                        {
-                            displayName: 'Auto Reject Calls',
-                            name: 'autoRejectCalls',
-                            type: 'boolean',
-                            default: false,
-                            description: 'Whether to decline every incoming call automatically. Re-read on each call, so it applies immediately. Baileys only: whatsapp-web.js cannot reject a call.',
-                        },
-                        {
-                            displayName: 'Link Preview',
-                            name: 'linkPreview',
-                            type: 'options',
-                            options: [
-                                { name: 'Engine Default', value: 'default' },
-                                { name: 'Generate a Preview', value: 'yes' },
-                                { name: 'No Preview', value: 'no' },
-                            ],
-                            default: 'default',
-                            description: 'The link preview of a Send Text or Send Template that sets neither Link Preview nor a custom preview. Engine Default clears the session setting, so whatsapp-web.js builds one and Baileys sends none. Generate a Preview on Baileys makes the server fetch the first URL in the message before every such send. Applies from the next send, with no restart. Requires OpenWA 0.30.3 or later: an older server refuses the field with 400.',
-                        },
-                        {
-                            displayName: 'Max Reconnect Attempts',
-                            name: 'maxReconnectAttempts',
-                            type: 'number',
-                            typeOptions: { minValue: -1, maxValue: 20 },
-                            default: -1,
-                            description: 'How many consecutive reconnects the gateway attempts. Use -1 for unlimited, which is the default and the only way back to it once a cap is set. When the cap runs out the session stops in Failed until it is started by hand, and 0 means no gateway reconnect at all. On whatsapp-web.js that covers every reconnect; on Baileys only the one after a logged-out close, since the engine retries a transient drop itself with no cap. Applies from the next Start, not to a reconnect already under way.',
-                        },
-                        {
-                            displayName: 'Quiet Hours',
-                            name: 'quietHours',
-                            type: 'fixedCollection',
-                            typeOptions: { multipleValues: false },
-                            default: { settings: {} },
-                            description: 'The hours in which the server refuses every send of this session with 429 (code SEND_PACING_LIMITED, reason quiet_hours). Applies from the next send. Requires OpenWA 0.41.3 or later: an older server refuses the field with 400.',
-                            options: [
-                                {
-                                    displayName: 'Quiet Hours',
-                                    name: 'settings',
-                                    values: [
-                                        {
-                                            displayName: 'Mode',
-                                            name: 'mode',
-                                            type: 'options',
-                                            options: [
-                                                {
-                                                    name: 'Follow the Server',
-                                                    value: 'server',
-                                                    description: "Clear the session's own setting and use SEND_QUIET_HOURS",
-                                                },
-                                                {
-                                                    name: 'None',
-                                                    value: 'none',
-                                                    description: 'Send at any hour, even when SEND_QUIET_HOURS is set',
-                                                },
-                                                {
-                                                    name: 'Set Hours',
-                                                    value: 'window',
-                                                    description: 'Give this session hours of its own',
-                                                },
-                                            ],
-                                            default: 'server',
-                                        },
-                                        {
-                                            displayName: 'Start Hour',
-                                            name: 'start',
-                                            type: 'number',
-                                            typeOptions: { minValue: 0, maxValue: 23 },
-                                            default: 22,
-                                            displayOptions: { show: { mode: ['window'] } },
-                                            description: 'Local hour from which sends are refused (0-23)',
-                                        },
-                                        {
-                                            displayName: 'End Hour',
-                                            name: 'end',
-                                            type: 'number',
-                                            typeOptions: { minValue: 0, maxValue: 23 },
-                                            default: 7,
-                                            displayOptions: { show: { mode: ['window'] } },
-                                            description: 'Local hour from which sends are allowed again (0-23). An hour before Start Hour is on the next day.',
-                                        },
-                                        {
-                                            displayName: 'Time Zone',
-                                            name: 'timeZone',
-                                            type: 'string',
-                                            default: '',
-                                            placeholder: 'Asia/Jakarta',
-                                            displayOptions: { show: { mode: ['window'] } },
-                                            description: 'IANA name of the time zone the hours are read in. Leave it empty to use SEND_QUIET_HOURS_TZ, or UTC when the server sets none.',
-                                        },
-                                    ],
-                                },
-                            ],
-                        },
-                        {
-                            displayName: 'Reconnect Base Delay (Ms)',
-                            name: 'reconnectBaseDelay',
-                            type: 'number',
-                            typeOptions: { minValue: 1000, maxValue: 300000 },
-                            default: 5000,
-                            description: "Base backoff between the gateway's reconnect attempts, in milliseconds, with the same engine scope as Max Reconnect Attempts. Applies from the next Start.",
-                        },
-                    ],
+                    options: SESSION_CONFIG_OPTIONS,
                 },
                 {
                     displayName: "Log Out asks WhatsApp to unlink this device, wipes the stored credentials and clears the phone number, so the next Start needs a fresh QR or pairing code. It needs a running session: on a stopped one it fails, so do not put a Stop in front of it. Stop keeps the credentials and reconnects without a QR; Delete removes the session and its data but never tells WhatsApp to unlink, leaving the device in the account's Linked Devices list.",
@@ -577,6 +583,37 @@ class OpenWa {
                         },
                     ],
                 },
+                {
+                    displayName: 'Config Fields',
+                    name: 'sessionConfigFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['session'],
+                            operation: ['create'],
+                        },
+                    },
+                    description: 'Only the fields you add are sent. Anything you leave out takes the server default.',
+                    options: SESSION_CONFIG_OPTIONS,
+                },
+                {
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['session'],
+                            operation: ['create'],
+                        },
+                    },
+                    options: [(0, optionalFields_1.asOption)('proxyUrl')],
+                },
                 // ============== MEDIA OPERATIONS ==============
                 {
                     displayName: 'Operation',
@@ -619,6 +656,7 @@ class OpenWa {
                     displayName: 'Media Source',
                     name: 'mediaConvertSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Binary', value: 'binary' },
                         { name: 'URL', value: 'url' },
@@ -807,34 +845,7 @@ class OpenWa {
                     description: 'The recipient chat ID (e.g., 628123456789@c.us for personal, or ...@g.us for groups). Only the first 1000 are listed; use an expression for anything beyond that. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
                 },
                 // Send Text fields
-                {
-                    displayName: 'Idempotency Key',
-                    name: 'idempotencyKey',
-                    type: 'string',
-                    default: '',
-                    displayOptions: {
-                        show: {
-                            resource: ['message'],
-                            operation: [
-                                'sendText',
-                                'sendTemplate',
-                                'sendImage',
-                                'sendAlbum',
-                                'sendVideo',
-                                'sendAudio',
-                                'sendDocument',
-                                'sendSticker',
-                                'sendLocation',
-                                'sendContact',
-                                'sendPoll',
-                                'reply',
-                                'clickButton',
-                                'forward',
-                            ],
-                        },
-                    },
-                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.25.0 or later (0.32.0 or later for Click Button; 0.34.0 or later for Send Album), retrying the same request with the same key within 24 hours returns the first result without sending again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on older servers): use an expression with a distinct key for each intended message, and reuse it with the same API key only for retries of that message. A different body or route with the same key returns 422; an in-progress or uncertain send returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already sent: before turning it on, set one key per item (the README has an expression for it).',
-                },
+                optionalFields_1.legacy.messageIdempotencyKey,
                 {
                     displayName: 'Message',
                     name: 'message',
@@ -854,6 +865,7 @@ class OpenWa {
                     displayName: 'Image Source',
                     name: 'imageSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Base64', value: 'base64' },
                         { name: 'Binary Data', value: 'binary' },
@@ -909,16 +921,7 @@ class OpenWa {
                     },
                     description: 'MIME type of the base64 image. OpenWA requires this whenever base64 data is sent.',
                 },
-                {
-                    displayName: 'Caption',
-                    name: 'caption',
-                    type: 'string',
-                    default: '',
-                    displayOptions: {
-                        show: { resource: ['message'], operation: ['sendImage', 'sendDocument', 'sendVideo'] },
-                    },
-                    description: 'Optional caption for the media',
-                },
+                optionalFields_1.legacy.caption,
                 // Send Album fields
                 {
                     displayName: 'Photos (JSON)',
@@ -941,6 +944,7 @@ class OpenWa {
                     displayName: 'Document Source',
                     name: 'documentSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Base64', value: 'base64' },
                         { name: 'Binary Data', value: 'binary' },
@@ -996,22 +1000,13 @@ class OpenWa {
                     },
                     description: 'MIME type of the base64 document. OpenWA requires this whenever base64 data is sent.',
                 },
-                {
-                    displayName: 'Filename',
-                    name: 'filename',
-                    type: 'string',
-                    default: 'document.pdf',
-                    placeholder: 'invoice-123.pdf',
-                    displayOptions: {
-                        show: { resource: ['message'], operation: ['sendDocument'] },
-                    },
-                    description: "File name the recipient sees. Clear the field to use the binary file's own name, or the file name at the end of the URL, when that looks like a real file name; otherwise the document is named document.pdf.",
-                },
+                optionalFields_1.legacy.filename,
                 // Send Audio fields
                 {
                     displayName: 'Audio Source',
                     name: 'audioSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Base64', value: 'base64' },
                         { name: 'Binary Data', value: 'binary' },
@@ -1071,6 +1066,7 @@ class OpenWa {
                     displayName: 'Send as Voice Note',
                     name: 'sendAsVoiceNote',
                     type: 'boolean',
+                    required: true,
                     default: false,
                     displayOptions: {
                         show: { resource: ['message'], operation: ['sendAudio'] },
@@ -1100,30 +1096,14 @@ class OpenWa {
                     },
                     description: 'Longitude coordinate',
                 },
-                {
-                    displayName: 'Location Name',
-                    name: 'locationName',
-                    type: 'string',
-                    default: '',
-                    displayOptions: {
-                        show: { resource: ['message'], operation: ['sendLocation'] },
-                    },
-                    description: 'Name of the location',
-                },
-                {
-                    displayName: 'Address',
-                    name: 'locationAddress',
-                    type: 'string',
-                    default: '',
-                    placeholder: 'Jl. Sudirman No. 1, Jakarta',
-                    displayOptions: { show: { resource: ['message'], operation: ['sendLocation'] } },
-                    description: 'Optional street address, rendered on the line under the location name. Both engines carry it.',
-                },
+                optionalFields_1.legacy.locationName,
+                optionalFields_1.legacy.locationAddress,
                 // Send Video fields
                 {
                     displayName: 'Video Source',
                     name: 'videoSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Base64', value: 'base64' },
                         { name: 'Binary Data', value: 'binary' },
@@ -1182,6 +1162,7 @@ class OpenWa {
                     displayName: 'Sticker Source',
                     name: 'stickerSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Base64', value: 'base64' },
                         { name: 'Binary Data', value: 'binary' },
@@ -1255,34 +1236,12 @@ class OpenWa {
                     displayOptions: { show: { resource: ['message'], operation: ['sendContact'] } },
                     description: 'Phone number for the shared contact, including country code (it is not auto-prefixed)',
                 },
-                {
-                    displayName: 'Quoted Message ID',
-                    name: 'sendQuotedMessageId',
-                    type: 'string',
-                    default: '',
-                    placeholder: 'true_628123456789@c.us_3EB0...',
-                    displayOptions: {
-                        show: {
-                            resource: ['message'],
-                            operation: [
-                                'sendText',
-                                'sendImage',
-                                'sendVideo',
-                                'sendAudio',
-                                'sendDocument',
-                                'sendSticker',
-                                'sendLocation',
-                                'sendContact',
-                                'sendPoll',
-                            ],
-                        },
-                    },
-                    description: 'Optionally quote an earlier message, so a reply can carry media, a location, a contact or a poll rather than only text. Leave empty to send without a quote. An ID the engine cannot resolve fails the send outright rather than delivering it unquoted, and Baileys can only quote a message it has already stored.',
-                },
+                optionalFields_1.legacy.sendQuotedMessageId,
                 {
                     displayName: 'Link Preview',
                     name: 'linkPreview',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Engine Default', value: 'default' },
                         { name: 'Generate a Preview', value: 'yes' },
@@ -1341,30 +1300,7 @@ class OpenWa {
                     ],
                 },
                 // Mentions (every send whose DTO carries it, plus Reply and Edit)
-                {
-                    displayName: 'Mentions',
-                    name: 'mentions',
-                    type: 'string',
-                    default: '',
-                    placeholder: '628123456789@c.us, 628987654321@c.us',
-                    displayOptions: {
-                        show: {
-                            resource: ['message'],
-                            operation: [
-                                'sendText',
-                                'sendImage',
-                                'sendDocument',
-                                'sendVideo',
-                                'sendAudio',
-                                'sendSticker',
-                                'sendTemplate',
-                                'reply',
-                                'edit',
-                            ],
-                        },
-                    },
-                    description: 'WhatsApp IDs to @mention: @c.us with the country code, or @lid. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. The message text or caption must also contain a matching @-mention token (e.g. @628123456789) for it to render. On Edit the tags are re-applied rather than preserved, because an edit replaces the message content: list every ID the edited message should still tag, or leave empty to drop the tags the original carried.',
-                },
+                optionalFields_1.legacy.mentions,
                 // Reply / React / Delete target message
                 {
                     displayName: 'Quoted Message ID',
@@ -1415,14 +1351,7 @@ class OpenWa {
                     displayOptions: { show: { resource: ['message'], operation: ['clickButton'] } },
                     description: 'The ID of the choice to tap, taken from the <code>buttons</code> list the prompt carried on the Message Received event. Buttons that open a URL or dial a number cannot be clicked.',
                 },
-                {
-                    displayName: 'Button Text',
-                    name: 'buttonText',
-                    type: 'string',
-                    default: '',
-                    displayOptions: { show: { resource: ['message'], operation: ['clickButton'] } },
-                    description: 'Visible label of the choice. Leave empty to have OpenWA read it from the stored prompt.',
-                },
+                optionalFields_1.legacy.buttonText,
                 {
                     displayName: 'Click Button needs OpenWA ≥ 0.23.6 on the Baileys engine; whatsapp-web.js answers 501. It sends a structured reply quoted to the prompt rather than a native tap, so WhatsApp may still treat it differently. The prompt must still be in the engine store: an older or evicted one answers 404.',
                     name: 'messageClickButtonNotice',
@@ -1448,6 +1377,7 @@ class OpenWa {
                     displayName: 'Pin Duration',
                     name: 'pinDurationSeconds',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: '24 Hours', value: 86400 },
                         { name: '7 Days', value: 604800 },
@@ -1461,18 +1391,43 @@ class OpenWa {
                     displayName: 'Star',
                     name: 'star',
                     type: 'boolean',
+                    required: true,
                     default: true,
                     displayOptions: { show: { resource: ['message'], operation: ['star'] } },
                     description: 'Whether to star the message. Turn off to remove the star. A star is private to this account and is never visible to the other party.',
+                },
+                optionalFields_1.legacy.pollVoteOptions,
+                {
+                    displayName: 'Clear Vote',
+                    name: 'pollVoteClear',
+                    type: 'boolean',
+                    required: true,
+                    default: false,
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['votePoll'],
+                        },
+                    },
+                    description: "Whether to withdraw this account's vote instead of selecting options. whatsapp-web.js only: Baileys answers 501.",
                 },
                 {
                     displayName: 'Selected Options',
                     name: 'pollVoteOptions',
                     type: 'string',
-                    default: '',
                     placeholder: 'Pizza, Sushi',
-                    displayOptions: { show: { resource: ['message'], operation: ['votePoll'] } },
-                    description: "The option texts to select, at most 12. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. These are matched by text against the poll's own options, so they must match exactly. On OpenWA 0.25.0 or later, a list in which nothing matches is refused with 400 POLL_OPTION_NOT_FOUND (the response names the valid options) and the earlier vote stays; older servers clear the vote and still report success. When only some options match, the others are dropped without notice. An option whose own text contains a comma must be supplied as a JSON array, since a comma-separated list would split it. The vote replaces any previous selection, and an empty list clears it. whatsapp-web.js only: Baileys answers 501.",
+                    required: true,
+                    default: '',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['votePoll'],
+                            pollVoteClear: [false],
+                        },
+                    },
+                    description: "The option texts to select, at most 12. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. These are matched by text against the poll's own options, so they must match exactly. On OpenWA 0.25.0 or later, a list in which nothing matches is refused with 400 POLL_OPTION_NOT_FOUND (the response names the valid options) and the earlier vote stays; older servers clear the vote and still report success. When only some options match, the others are dropped without notice. An option whose own text contains a comma must be supplied as a JSON array, since a comma-separated list would split it. The vote replaces any previous selection. whatsapp-web.js only: Baileys answers 501.",
                 },
                 {
                     displayName: 'Product ID',
@@ -1483,30 +1438,45 @@ class OpenWa {
                     displayOptions: { show: { resource: ['message'], operation: ['sendProduct'] } },
                     description: "The ID of the product in this account's catalog. A product with no image cannot be sent as a card, which the server reports as a 400. On OpenWA 0.39.2 or later, a product whose image URL is rejected by the gateway's SSRF guard also fails with 400 (Destination address is not allowed), with nothing sent and send pacing freed. Use it with OpenWA 0.41.3 or later: an older server reads the catalog with a query WhatsApp no longer answers, so the send ends in 503. This send takes no idempotency key, so leave Retry On Fail off: it would send the products of every input item again.",
                 },
+                optionalFields_1.legacy.productBody,
+                optionalFields_1.legacy.emoji,
                 {
-                    displayName: 'Message',
-                    name: 'productBody',
-                    type: 'string',
-                    typeOptions: { rows: 2 },
-                    default: '',
-                    displayOptions: { show: { resource: ['message'], operation: ['sendProduct'] } },
-                    description: 'Optional text to send alongside the product card',
+                    displayName: 'Remove Reaction',
+                    name: 'reactionRemove',
+                    type: 'boolean',
+                    required: true,
+                    default: false,
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['react'],
+                        },
+                    },
+                    description: "Whether to remove this account's reaction from the message instead of setting one",
                 },
                 {
                     displayName: 'Emoji',
                     name: 'emoji',
                     type: 'string',
-                    default: '',
                     placeholder: '👍',
+                    required: true,
+                    default: '',
                     displayOptions: {
-                        show: { resource: ['message'], operation: ['react'] },
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['react'],
+                            reactionRemove: [false],
+                        },
                     },
-                    description: 'The emoji to react with. Leave empty to remove your existing reaction.',
+                    description: 'The emoji to react with',
                 },
                 {
                     displayName: 'Delete for Everyone',
                     name: 'forEveryone',
                     type: 'boolean',
+                    required: true,
                     default: true,
                     displayOptions: {
                         show: { resource: ['message'], operation: ['delete'] },
@@ -1523,14 +1493,7 @@ class OpenWa {
                     displayOptions: { show: { resource: ['message'], operation: ['sendBulk'] } },
                     description: 'Array of up to 100 items. Text item: { "chatId": "628...@c.us", "type": "text", "content": { "text": "hi" } }. Media item: same shape with "type" set to image/video/audio/document and the media nested under that key in "content" — provide it as a link (the README has a sample) or a "base64" field (base64 also needs "mimetype"), plus an optional "caption". No binary source in bulk. Items that are exactly alike (same chat ID, type, content, and variables) are collapsed by the server, keeping the first, so the batch total it reports back can be lower than the number of items sent. On OpenWA 0.36.0 or later, spellings of one chat ID that differ in letter case, a :device or .0 suffix, or the hosted form also count as the same, and Get Batch Status reports the normalized ID. Each item can also carry "variables" (an object of string values substituted into matching placeholders in the content) and, inside "content", "mentions" (a list of WhatsApp IDs: @c.us with the country code, or @lid). A document can set "filename", and an audio item "ptt": true to send a voice note.',
                 },
-                {
-                    displayName: 'Batch ID',
-                    name: 'batchId',
-                    type: 'string',
-                    default: '',
-                    displayOptions: { show: { resource: ['message'], operation: ['sendBulk'] } },
-                    description: 'Optional custom batch ID (must be unique per session). Leave empty to let the server generate one. Set one before turning on Retry On Fail: the server refuses a batch ID it already has, so a retry cannot send the batch twice.',
-                },
+                optionalFields_1.legacy.batchId,
                 {
                     displayName: 'Options',
                     name: 'bulkOptions',
@@ -1599,38 +1562,144 @@ class OpenWa {
                     displayName: 'Allow Multiple Answers',
                     name: 'allowMultipleAnswers',
                     type: 'boolean',
+                    required: true,
                     default: false,
                     displayOptions: { show: { resource: ['message'], operation: ['sendPoll'] } },
                     description: 'Whether voters may pick several options instead of exactly one',
                 },
                 // Send Template fields
+                optionalFields_1.legacy.sendTemplateId,
+                optionalFields_1.legacy.sendTemplateName,
+                optionalFields_1.legacy.templateVars,
+                {
+                    displayName: 'Template',
+                    name: 'sendTemplateBy',
+                    type: 'options',
+                    required: true,
+                    noDataExpression: true,
+                    options: [
+                        { name: 'By ID', value: 'id', description: 'Choose it from the list, or give its ID' },
+                        { name: 'By Name', value: 'name', description: 'Give the name of the template' },
+                    ],
+                    default: 'id',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['sendTemplate'],
+                        },
+                    },
+                    description: 'How the template to render is named. On OpenWA 0.41.0 or later, capability-restricted keys need both messages:send and templates:read to send a template.',
+                },
                 {
                     displayName: 'Template Name or ID',
                     name: 'sendTemplateId',
                     type: 'options',
+                    required: true,
                     typeOptions: {
                         loadOptionsMethod: 'getTemplates',
                         loadOptionsDependsOn: ['sessionId'],
                     },
                     default: '',
-                    displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
-                    description: 'ID of the template to render. Provide either this or Template Name — the ID wins if both are set. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['sendTemplate'],
+                            sendTemplateBy: ['id'],
+                        },
+                    },
+                    description: 'ID of the template to render. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
                 },
                 {
                     displayName: 'Template Name',
                     name: 'sendTemplateName',
                     type: 'string',
+                    required: true,
                     default: '',
-                    displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
-                    description: 'Name of the template to render. Used only when Template ID is empty. On OpenWA 0.41.0 or later, capability-restricted keys need both messages:send and templates:read to send a template.',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['sendTemplate'],
+                            sendTemplateBy: ['name'],
+                        },
+                    },
+                    description: 'Name of the template to render',
+                },
+                {
+                    displayName: 'Specify Variables',
+                    name: 'templateVarsMode',
+                    type: 'options',
+                    required: true,
+                    noDataExpression: true,
+                    options: [
+                        { name: 'Using Fields Below', value: 'fields' },
+                        { name: 'Using JSON', value: 'json' },
+                    ],
+                    default: 'fields',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['sendTemplate'],
+                        },
+                    },
+                    description: "How the values for the template's {{placeholder}} tokens are given. A placeholder without a value is sent as it is written.",
+                },
+                {
+                    displayName: 'Variables',
+                    name: 'templateVariables',
+                    type: 'fixedCollection',
+                    typeOptions: { multipleValues: true },
+                    placeholder: 'Add Variable',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['sendTemplate'],
+                            templateVarsMode: ['fields'],
+                        },
+                    },
+                    options: [
+                        {
+                            displayName: 'Variable',
+                            name: 'variable',
+                            values: [
+                                {
+                                    displayName: 'Name',
+                                    name: 'name',
+                                    type: 'string',
+                                    default: '',
+                                    description: 'The placeholder to fill, without its braces',
+                                },
+                                {
+                                    displayName: 'Value',
+                                    name: 'value',
+                                    type: 'string',
+                                    default: '',
+                                    description: 'The text that takes its place',
+                                },
+                            ],
+                        },
+                    ],
                 },
                 {
                     displayName: 'Variables (JSON)',
                     name: 'templateVars',
                     type: 'json',
+                    required: true,
                     default: '',
-                    displayOptions: { show: { resource: ['message'], operation: ['sendTemplate'] } },
-                    description: 'Values substituted into the template\'s {{placeholder}} tokens, as a JSON object, e.g. {"name":"Alice"}. A placeholder without a value here is sent as it is written.',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: ['sendTemplate'],
+                            templateVarsMode: ['json'],
+                        },
+                    },
+                    description: 'The values as a JSON object, e.g. {"name":"Alice"}',
                 },
                 // Forward fields
                 {
@@ -1809,6 +1878,53 @@ class OpenWa {
                         },
                     ],
                 },
+                {
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['message'],
+                            operation: [
+                                'sendText',
+                                'sendImage',
+                                'sendAlbum',
+                                'sendDocument',
+                                'sendAudio',
+                                'sendLocation',
+                                'sendVideo',
+                                'sendSticker',
+                                'sendContact',
+                                'sendPoll',
+                                'sendTemplate',
+                                'sendProduct',
+                                'sendBulk',
+                                'reply',
+                                'edit',
+                                'forward',
+                                'clickButton',
+                            ],
+                        },
+                    },
+                    options: [
+                        (0, optionalFields_1.asOption)('locationAddress'),
+                        (0, optionalFields_1.asOption)('batchId'),
+                        (0, optionalFields_1.asOption)('buttonText'),
+                        (0, optionalFields_1.asOption)('caption'),
+                        (0, optionalFields_1.asOption)('filename', {
+                            default: '',
+                            description: "File name the recipient sees. Without one, the binary file's own name is used, or the file name at the end of the URL, when that looks like a real file name; otherwise the document is named document.pdf.",
+                        }),
+                        (0, optionalFields_1.asOption)('messageIdempotencyKey'),
+                        (0, optionalFields_1.asOption)('locationName'),
+                        (0, optionalFields_1.asOption)('mentions'),
+                        (0, optionalFields_1.asOption)('productBody'),
+                        (0, optionalFields_1.asOption)('sendQuotedMessageId'),
+                    ],
+                },
                 // ============== CONTACT OPERATIONS ==============
                 {
                     displayName: 'Operation',
@@ -1908,14 +2024,7 @@ class OpenWa {
                     displayOptions: { show: { resource: ['contact'], operation: ['save'] } },
                     description: 'Given name for the addressbook entry (max 100 characters). Saving overwrites the whole entry, so leaving Last Name empty clears any last name already stored.',
                 },
-                {
-                    displayName: 'Last Name',
-                    name: 'contactLastName',
-                    type: 'string',
-                    default: '',
-                    displayOptions: { show: { resource: ['contact'], operation: ['save'] } },
-                    description: 'Family name for the addressbook entry (max 100 characters)',
-                },
+                optionalFields_1.legacy.contactLastName,
                 {
                     displayName: "The addressbook is keyed by phone number, so this needs a plain <code>@c.us</code> contact ID. A privacy ID (<code>@lid</code>), a group, or a channel is refused. This writes to the WhatsApp account's own addressbook and syncs to the linked devices, so it is a real change to the account, not a note kept on the gateway. It is not added to the phone's native contacts.",
                     name: 'contactSaveNotice',
@@ -1962,6 +2071,21 @@ class OpenWa {
                             description: 'Number of contacts to skip before collecting the result set',
                         },
                     ],
+                },
+                {
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['contact'],
+                            operation: ['save'],
+                        },
+                    },
+                    options: [(0, optionalFields_1.asOption)('contactLastName')],
                 },
                 // ============== GROUP OPERATIONS ==============
                 {
@@ -2132,16 +2256,7 @@ class OpenWa {
                     },
                     description: 'WhatsApp IDs of the participants (max 256): phone numbers with their country code, @c.us or @lid. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Add/remove/promote/demote report per-participant outcomes in results[]; check those rather than the top-level success.',
                 },
-                {
-                    displayName: 'Idempotency Key',
-                    name: 'idempotencyKey',
-                    type: 'string',
-                    default: '',
-                    displayOptions: {
-                        show: { resource: ['group'], operation: ['create'] },
-                    },
-                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same group creation with the same key within 24 hours returns the first result without creating the group again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended group, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain creation returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already created: before turning it on, set one key per item (the README has an expression for it).',
-                },
+                optionalFields_1.legacy.groupIdempotencyKey,
                 {
                     displayName: 'Invite Code',
                     name: 'groupInviteCode',
@@ -2165,48 +2280,110 @@ class OpenWa {
                     },
                     description: 'The new group subject/name',
                 },
+                optionalFields_1.legacy.groupDescription,
+                optionalFields_1.legacy.groupMemberLabel,
+                optionalFields_1.legacy.groupRequestParticipants,
+                {
+                    displayName: 'Clear Description',
+                    name: 'groupDescriptionClear',
+                    type: 'boolean',
+                    required: true,
+                    default: false,
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['group'],
+                            operation: ['updateDescription'],
+                        },
+                    },
+                    description: 'Whether to remove the existing group description instead of setting one',
+                },
                 {
                     displayName: 'Description',
                     name: 'groupDescription',
                     type: 'string',
-                    typeOptions: {
-                        rows: 3,
-                    },
+                    typeOptions: { rows: 3 },
+                    required: true,
                     default: '',
                     displayOptions: {
-                        show: { resource: ['group'], operation: ['updateDescription'] },
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['group'],
+                            operation: ['updateDescription'],
+                            groupDescriptionClear: [false],
+                        },
                     },
-                    description: 'The new group description. Leave empty to clear the existing description.',
+                    description: 'The new group description',
+                },
+                {
+                    displayName: 'Clear Member Label',
+                    name: 'groupMemberLabelClear',
+                    type: 'boolean',
+                    required: true,
+                    default: false,
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['group'],
+                            operation: ['setMemberLabel'],
+                        },
+                    },
+                    description: "Whether to remove this account's label in the group instead of setting one. Baileys only: whatsapp-web.js answers 501. Requires OpenWA 0.27.0 or later.",
                 },
                 {
                     displayName: 'Member Label',
                     name: 'groupMemberLabel',
                     type: 'string',
-                    default: '',
                     placeholder: 'Site A Management',
+                    required: true,
+                    default: '',
                     displayOptions: {
-                        show: { resource: ['group'], operation: ['setMemberLabel'] },
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['group'],
+                            operation: ['setMemberLabel'],
+                            groupMemberLabelClear: [false],
+                        },
                     },
-                    description: "This account's label in the group, shown beside its name (at most 30 UTF-16 code units, so an emoji outside the Basic Multilingual Plane takes two). Leave empty to clear the existing label. Baileys only: whatsapp-web.js answers 501. Requires OpenWA 0.27.0 or later.",
+                    description: "This account's label in the group, shown beside its name (at most 30 UTF-16 code units, so an emoji outside the Basic Multilingual Plane takes two). Baileys only: whatsapp-web.js answers 501. Requires OpenWA 0.27.0 or later.",
+                },
+                {
+                    displayName: 'All Pending Requests',
+                    name: 'groupRequestAll',
+                    type: 'boolean',
+                    required: true,
+                    default: false,
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['group'],
+                            operation: ['approveMembershipRequests', 'rejectMembershipRequests'],
+                        },
+                    },
+                    description: 'Whether to act on every pending request instead of naming the requesters',
                 },
                 {
                     displayName: 'Requesters',
                     name: 'groupRequestParticipants',
                     type: 'string',
-                    default: '',
                     placeholder: '628123456789@c.us, 628987654321@c.us',
+                    required: true,
+                    default: '',
                     displayOptions: {
                         show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
                             resource: ['group'],
                             operation: ['approveMembershipRequests', 'rejectMembershipRequests'],
+                            groupRequestAll: [false],
                         },
                     },
-                    description: 'Which pending requests to act on, at most 256: phone numbers with their country code, @c.us or @lid. Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Leave empty to act on every pending request; an expression that resolves to an empty list is refused rather than read that way.',
+                    description: 'Which pending requests to act on, at most 256: phone numbers with their country code, @c.us or @lid. Accepts a comma-separated list, a JSON array, or an expression resolving to an array.',
                 },
                 {
                     displayName: 'Picture Source',
                     name: 'groupPictureSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Binary', value: 'binary' },
                         { name: 'URL', value: 'url' },
@@ -2339,6 +2516,21 @@ class OpenWa {
                             description: 'Number of groups to skip before collecting the result set',
                         },
                     ],
+                },
+                {
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['group'],
+                            operation: ['create'],
+                        },
+                    },
+                    options: [(0, optionalFields_1.asOption)('groupIdempotencyKey')],
                 },
                 // ============== WEBHOOK OPERATIONS ==============
                 {
@@ -2510,6 +2702,7 @@ class OpenWa {
                     displayName: 'Events',
                     name: 'events',
                     type: 'multiOptions',
+                    required: true,
                     options: webhookEvents_1.WEBHOOK_EVENT_OPTIONS,
                     default: ['message.received'],
                     displayOptions: {
@@ -2547,21 +2740,13 @@ class OpenWa {
                             default: 3,
                             description: 'Total delivery attempts per event, including the first, from 0 to 5. 0 and 1 both mean a single attempt with no retry.',
                         },
+                        (0, optionalFields_1.asOption)('webhookSecret', {
+                            name: 'secret',
+                            displayOptions: { show: { '@version': optionalFields_1.COLLECTION_VERSIONS } },
+                        }),
                     ],
                 },
-                {
-                    displayName: 'Webhook Secret',
-                    name: 'webhookSecret',
-                    type: 'string',
-                    typeOptions: {
-                        password: true,
-                    },
-                    default: '',
-                    displayOptions: {
-                        show: { resource: ['webhook'], operation: ['create'] },
-                    },
-                    description: 'Optional shared secret, at least 16 characters (the server rejects a shorter one at registration). If set, OpenWA signs each delivery to this webhook with an X-OpenWA-Signature (HMAC-SHA256) header.',
-                },
+                optionalFields_1.legacy.webhookSecret,
                 {
                     displayName: 'Webhook Name or ID',
                     name: 'webhookId',
@@ -2713,19 +2898,12 @@ class OpenWa {
                     },
                     description: 'The chat to act on (e.g. 628123456789@c.us, or ...@g.us for a group). Only the first 1000 are listed; use an expression for anything beyond that. Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>.',
                 },
-                {
-                    displayName: 'Message IDs',
-                    name: 'readMessageIds',
-                    type: 'string',
-                    default: '',
-                    placeholder: '3EB0C767D26B8A3F1A2B, 3EB0C767D26B8A3F1A2C',
-                    displayOptions: { show: { resource: ['chat'], operation: ['markRead'] } },
-                    description: 'Specific message IDs to acknowledge (max 100). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Baileys acknowledges individual messages, so without this only the newest received message gets a receipt: a burst leaves its earlier messages unread. After a restart that is the newest one the server stored (OpenWA 0.27.0 or later). Ignored by whatsapp-web.js, whose own read receipt is chat-level.',
-                },
+                optionalFields_1.legacy.readMessageIds,
                 {
                     displayName: 'Archive',
                     name: 'archive',
                     type: 'boolean',
+                    required: true,
                     default: true,
                     displayOptions: { show: { resource: ['chat'], operation: ['archive'] } },
                     description: 'Whether to archive the chat. Turn off to bring it back to the chat list.',
@@ -2734,22 +2912,48 @@ class OpenWa {
                     displayName: 'Pin',
                     name: 'pin',
                     type: 'boolean',
+                    required: true,
                     default: true,
                     displayOptions: { show: { resource: ['chat'], operation: ['pin'] } },
                     description: 'Whether to pin the chat. Turn off to unpin. WhatsApp allows at most three pinned chats and refuses a fourth. On whatsapp-web.js that refusal comes back as a false success flag, so check it. On Baileys the flag is always true and the cap is invisible, so a fourth pin reports success and does not stick.',
+                },
+                optionalFields_1.legacy.muteUntil,
+                {
+                    displayName: 'Unmute',
+                    name: 'muteClear',
+                    type: 'boolean',
+                    required: true,
+                    default: false,
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['chat'],
+                            operation: ['mute'],
+                        },
+                    },
+                    description: 'Whether to unmute the chat now instead of muting it',
                 },
                 {
                     displayName: 'Mute Until',
                     name: 'muteUntil',
                     type: 'dateTime',
+                    required: true,
                     default: '',
-                    displayOptions: { show: { resource: ['chat'], operation: ['mute'] } },
-                    description: 'When the mute expires, sent as epoch milliseconds. Leave empty to unmute now. There is no duration form, so a fixed mute is expressed as a moment in the future, and a date already past is accepted but expires immediately. Chat > List reports a still-muted chat as muteExpiration 0 when the mute is indefinite; 0 is not a value this field accepts, so re-apply an indefinite mute with a far-future moment instead.',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['chat'],
+                            operation: ['mute'],
+                            muteClear: [false],
+                        },
+                    },
+                    description: 'When the mute expires, sent as epoch milliseconds. There is no duration form, so a fixed mute is expressed as a moment in the future, and a date already past is accepted but expires immediately. Chat > List reports a still-muted chat as muteExpiration 0 when the mute is indefinite; 0 is not a value this field accepts, so re-apply an indefinite mute with a far-future moment instead.',
                 },
                 {
                     displayName: 'State',
                     name: 'chatState',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Paused', value: 'paused' },
                         { name: 'Recording', value: 'recording' },
@@ -2784,6 +2988,21 @@ class OpenWa {
                             description: 'Number of chats to skip before collecting the result set',
                         },
                     ],
+                },
+                {
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['chat'],
+                            operation: ['markRead'],
+                        },
+                    },
+                    options: [(0, optionalFields_1.asOption)('readMessageIds')],
                 },
                 // ============== PRESENCE OPERATIONS ==============
                 {
@@ -2843,6 +3062,7 @@ class OpenWa {
                     displayName: 'Available',
                     name: 'presenceAvailable',
                     type: 'boolean',
+                    required: true,
                     default: true,
                     displayOptions: { show: { resource: ['presence'], operation: ['setOwn'] } },
                     description: "Whether the account announces itself as online. WhatsApp routes notifications away from the phone while a linked device is online, so a workflow-driven session left available suppresses the account holder's own alerts; turn this off to hand them back. There is no read-back: nothing reports what was last published. OpenWA 0.24.0 or later re-applies the setting when the same engine reconnects, but a restart, a Stop/Start or a recovery that replaces the engine loses it, as does every reconnect on older servers.",
@@ -2894,18 +3114,43 @@ class OpenWa {
                     displayOptions: { show: { resource: ['profile'], operation: ['setName'] } },
                     description: 'The new display name. WhatsApp allows at most 25 characters.',
                 },
+                optionalFields_1.legacy.profileStatus,
+                {
+                    displayName: 'Clear Status',
+                    name: 'profileStatusClear',
+                    type: 'boolean',
+                    required: true,
+                    default: false,
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['profile'],
+                            operation: ['setStatus'],
+                        },
+                    },
+                    description: 'Whether to remove the about text instead of setting one',
+                },
                 {
                     displayName: 'Status',
                     name: 'profileStatus',
                     type: 'string',
+                    required: true,
                     default: '',
-                    displayOptions: { show: { resource: ['profile'], operation: ['setStatus'] } },
-                    description: 'The new about text (max 139 characters). Leave empty to clear it.',
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['profile'],
+                            operation: ['setStatus'],
+                            profileStatusClear: [false],
+                        },
+                    },
+                    description: 'The new about text (max 139 characters)',
                 },
                 {
                     displayName: 'Picture Source',
                     name: 'profilePictureSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Base64', value: 'base64' },
                         { name: 'Binary Data', value: 'binary' },
@@ -3168,20 +3413,12 @@ class OpenWa {
                     displayOptions: { show: { resource: ['status'], operation: ['sendText'] } },
                     description: 'The status text to post',
                 },
-                {
-                    displayName: 'Background Color',
-                    name: 'statusBackgroundColor',
-                    type: 'color',
-                    default: '',
-                    displayOptions: {
-                        show: { resource: ['status'], operation: ['sendText', 'sendVoice'] },
-                    },
-                    description: 'Background color for the status. Leave empty for the server default. On Send Voice it is Baileys only: whatsapp-web.js posts no styling with a media status and drops it.',
-                },
+                optionalFields_1.legacy.statusBackgroundColor,
                 {
                     displayName: 'Font',
                     name: 'statusFont',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Bold (6)', value: 6 },
                         { name: 'Default (0)', value: 0 },
@@ -3197,20 +3434,12 @@ class OpenWa {
                     displayOptions: { show: { resource: ['status'], operation: ['sendText'] } },
                     description: 'Font index from the WhatsApp status font set. Indexes 8, 9 and 10 reach Baileys but not whatsapp-web.js, which honors 0 to 7 and falls back to the default above that.',
                 },
-                {
-                    displayName: 'Caption',
-                    name: 'statusCaption',
-                    type: 'string',
-                    default: '',
-                    displayOptions: {
-                        show: { resource: ['status'], operation: ['sendImage', 'sendVideo'] },
-                    },
-                    description: 'Optional caption for the status media (max 1024 characters)',
-                },
+                optionalFields_1.legacy.statusCaption,
                 {
                     displayName: 'Audio Source',
                     name: 'statusVoiceSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Binary', value: 'binary' },
                         { name: 'URL', value: 'url' },
@@ -3272,37 +3501,13 @@ class OpenWa {
                     default: '',
                     displayOptions: { show: { resource: ['status'], operation: ['sendVoice'] } },
                 },
-                {
-                    displayName: 'Recipients',
-                    name: 'statusRecipients',
-                    type: 'string',
-                    default: '',
-                    placeholder: '628123456789@c.us, 628987654321@c.us',
-                    displayOptions: {
-                        show: {
-                            resource: ['status'],
-                            operation: ['sendText', 'sendImage', 'sendVideo', 'sendVoice'],
-                        },
-                    },
-                    description: "Who may see this status (max 256, @c.us with the country code or @lid, never a group). Accepts a comma-separated list, a JSON array, or an expression resolving to an array. Required on the Baileys engine, which is the only engine that honors it. On whatsapp-web.js the list is ignored and the status goes to that account's usual status audience regardless, so do not rely on it to limit who sees it there.",
-                },
-                {
-                    displayName: 'Idempotency Key',
-                    name: 'idempotencyKey',
-                    type: 'string',
-                    default: '',
-                    displayOptions: {
-                        show: {
-                            resource: ['status'],
-                            operation: ['sendText', 'sendImage', 'sendVideo', 'sendVoice'],
-                        },
-                    },
-                    description: 'Optional key of 1-255 visible ASCII characters without spaces. On OpenWA 0.40.0 or later, retrying the same status post with the same key within 24 hours returns the first result without posting again. Keys are unique per session and API key on OpenWA 0.41.0 or later (per session on 0.40.0): use a distinct key for each intended status post, and reuse it with the same API key only for retries of that request. A different body or route with the same key returns 422; an in-progress or uncertain post returns 409. Older servers ignore the header. Retry On Fail runs every input item again, also those already posted: before turning it on, set one key per item (the README has an expression for it).',
-                },
+                optionalFields_1.legacy.statusRecipients,
+                optionalFields_1.legacy.statusIdempotencyKey,
                 {
                     displayName: 'Image Source',
                     name: 'statusImageSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Base64', value: 'base64' },
                         { name: 'Binary Data', value: 'binary' },
@@ -3360,6 +3565,7 @@ class OpenWa {
                     displayName: 'Video Source',
                     name: 'statusVideoSource',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Base64', value: 'base64' },
                         { name: 'Binary Data', value: 'binary' },
@@ -3412,6 +3618,26 @@ class OpenWa {
                         show: { resource: ['status'], operation: ['sendVideo'], statusVideoSource: ['base64'] },
                     },
                     description: 'MIME type of the base64 video',
+                },
+                {
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['status'],
+                            operation: ['sendText', 'sendImage', 'sendVideo', 'sendVoice'],
+                        },
+                    },
+                    options: [
+                        (0, optionalFields_1.asOption)('statusBackgroundColor'),
+                        (0, optionalFields_1.asOption)('statusCaption'),
+                        (0, optionalFields_1.asOption)('statusIdempotencyKey'),
+                        (0, optionalFields_1.asOption)('statusRecipients'),
+                    ],
                 },
                 // ============== TEMPLATE OPERATIONS ==============
                 {
@@ -3475,22 +3701,8 @@ class OpenWa {
                     displayOptions: { show: { resource: ['template'], operation: ['create'] } },
                     description: 'Template body with {{variable}} placeholders, filled in by Message → Send Template. Keep the field on Fixed: in an expression, n8n fills in the placeholders itself.',
                 },
-                {
-                    displayName: 'Header',
-                    name: 'templateHeader',
-                    type: 'string',
-                    default: '',
-                    displayOptions: { show: { resource: ['template'], operation: ['create'] } },
-                    description: 'Optional header text, prepended to the rendered body',
-                },
-                {
-                    displayName: 'Footer',
-                    name: 'templateFooter',
-                    type: 'string',
-                    default: '',
-                    displayOptions: { show: { resource: ['template'], operation: ['create'] } },
-                    description: 'Optional footer text, appended to the rendered body',
-                },
+                optionalFields_1.legacy.templateHeader,
+                optionalFields_1.legacy.templateFooter,
                 {
                     displayName: 'Update Fields',
                     name: 'templateUpdateFields',
@@ -3530,6 +3742,21 @@ class OpenWa {
                             description: 'Template name',
                         },
                     ],
+                },
+                {
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['template'],
+                            operation: ['create'],
+                        },
+                    },
+                    options: [(0, optionalFields_1.asOption)('templateFooter'), (0, optionalFields_1.asOption)('templateHeader')],
                 },
                 // ============== CATALOG OPERATIONS ==============
                 {
@@ -3679,19 +3906,12 @@ class OpenWa {
                     displayOptions: { show: { resource: ['channel'], operation: ['create'] } },
                     description: 'Name for the new channel, up to 100 characters',
                 },
-                {
-                    displayName: 'Description',
-                    name: 'channelDescription',
-                    type: 'string',
-                    typeOptions: { rows: 3 },
-                    default: '',
-                    displayOptions: { show: { resource: ['channel'], operation: ['create'] } },
-                    description: 'Optional description for the new channel, up to 2048 characters',
-                },
+                optionalFields_1.legacy.channelDescription,
                 {
                     displayName: 'Mute',
                     name: 'channelMute',
                     type: 'boolean',
+                    required: true,
                     default: true,
                     displayOptions: { show: { resource: ['channel'], operation: ['mute'] } },
                     description: 'Whether to mute the channel. Turn off to unmute.',
@@ -3757,6 +3977,21 @@ class OpenWa {
                     default: '',
                     displayOptions: { show: { resource: ['channel'] } },
                 },
+                {
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['channel'],
+                            operation: ['create'],
+                        },
+                    },
+                    options: [(0, optionalFields_1.asOption)('channelDescription')],
+                },
                 // ============== AUTOMATION RULE OPERATIONS ==============
                 {
                     displayName: 'Operation',
@@ -3816,14 +4051,7 @@ class OpenWa {
                     displayOptions: { show: { resource: ['automationRule'], operation: ['create'] } },
                     description: 'What the gateway sends back when the rule matches, up to 4096 characters',
                 },
-                {
-                    displayName: 'Conditions',
-                    name: 'ruleConditions',
-                    type: 'json',
-                    default: '',
-                    displayOptions: { show: { resource: ['automationRule'], operation: ['create'] } },
-                    description: 'Which messages the rule answers, as JSON in the same shape as webhook filters: <code>{"conditions":[{"field":"isGroup","operator":"is","value":false}]}</code>. All conditions must match. Leave empty and the rule answers regular individual and group messages (on OpenWA 0.32.0 or later, channel, broadcast, and status chats are skipped unless opted in explicitly with a positive <code>kind</code> <code>is</code> condition).',
-                },
+                optionalFields_1.legacy.ruleConditions,
                 {
                     displayName: 'Additional Fields',
                     name: 'ruleFields',
@@ -3832,6 +4060,10 @@ class OpenWa {
                     default: {},
                     displayOptions: { show: { resource: ['automationRule'], operation: ['create'] } },
                     options: [
+                        (0, optionalFields_1.asOption)('ruleConditions', {
+                            name: 'conditions',
+                            displayOptions: { show: { '@version': optionalFields_1.COLLECTION_VERSIONS } },
+                        }),
                         {
                             displayName: 'Cooldown (Seconds)',
                             name: 'cooldownSeconds',
@@ -3946,6 +4178,7 @@ class OpenWa {
                     displayName: 'Call Type',
                     name: 'callLinkType',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Video', value: 'video' },
                         { name: 'Audio', value: 'audio' },
@@ -3954,13 +4187,21 @@ class OpenWa {
                     displayOptions: { show: { resource: ['call'], operation: ['createLink'] } },
                     description: 'Whether the link opens a video or an audio call',
                 },
+                optionalFields_1.legacy.callLinkStartTime,
                 {
-                    displayName: 'Start Time',
-                    name: 'callLinkStartTime',
-                    type: 'dateTime',
-                    default: '',
-                    displayOptions: { show: { resource: ['call'], operation: ['createLink'] } },
-                    description: 'When the call is due to start. Leave empty for now. The response carries only the link, with no expiry, so the node cannot report how long it stays valid.',
+                    displayName: 'Additional Fields',
+                    name: 'additionalFields',
+                    type: 'collection',
+                    placeholder: 'Add Field',
+                    default: {},
+                    displayOptions: {
+                        show: {
+                            '@version': optionalFields_1.COLLECTION_VERSIONS,
+                            resource: ['call'],
+                            operation: ['createLink'],
+                        },
+                    },
+                    options: [(0, optionalFields_1.asOption)('callLinkStartTime')],
                 },
                 // ============== OBSERVABILITY OPERATIONS ==============
                 {
@@ -4134,6 +4375,7 @@ class OpenWa {
                     displayName: 'Period',
                     name: 'statsPeriod',
                     type: 'options',
+                    required: true,
                     options: [
                         { name: 'Last 24 Hours', value: '24h' },
                         { name: 'Last 7 Days', value: '7d' },

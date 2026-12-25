@@ -116,11 +116,21 @@ async function buildGroupRequest(operation, itemIndex) {
         case 'approveMembershipRequests':
         case 'rejectMembershipRequests': {
             const action = operation === 'approveMembershipRequests' ? 'approve' : 'reject';
-            const requesters = (0, params_1.toStringList)(this.getNodeParameter('groupRequestParticipants', itemIndex, ''), 'Requesters');
+            // Version 3 asks for every pending request with a switch, and the field must
+            // then name somebody.
+            const everyone = (0, params_1.clearingAsked)(this, 'groupRequestAll', 'All Pending Requests', itemIndex);
+            const requesters = everyone
+                ? []
+                : (0, params_1.toStringList)((0, params_1.subjectParam)(this, 'groupRequestParticipants', 'Requesters', 'All Pending Requests', itemIndex), 'Requesters');
+            if (!everyone && requesters.length === 0 && (0, params_1.groupsOptionalFields)(this)) {
+                throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Requesters names nobody. To act on every pending request, turn on All Pending Requests.', { itemIndex });
+            }
             // Only a field left empty means "every pending request". An expression that
             // found nobody reads the same after resolution, and acting on everyone then
             // admits or turns away the whole queue, which cannot be undone.
-            (0, params_1.assertListResolved)(this, this.getNode().parameters.groupRequestParticipants, requesters, 'Requesters', 'To act on every pending request, leave the field empty instead of using an expression.', itemIndex);
+            if (!(0, params_1.groupsOptionalFields)(this)) {
+                (0, params_1.assertListResolved)(this, this.getNode().parameters.groupRequestParticipants, requesters, 'Requesters', 'To act on every pending request, leave the field empty instead of using an expression.', itemIndex);
+            }
             if (requesters.length > MAX_PARTICIPANTS) {
                 throw new n8n_workflow_1.NodeOperationError(this.getNode(), `Requesters cannot exceed ${MAX_PARTICIPANTS} entries (got ${requesters.length})`, { itemIndex });
             }
@@ -196,8 +206,13 @@ async function buildGroupRequest(operation, itemIndex) {
             // nothing (a missing input field) must not read as one, nor a template
             // expression whose missing fields rendered to whitespace alone. A real null,
             // such as an empty database column, still clears it, as it did in 1.0.1.
-            const rawDescription = this.getNodeParameter('groupDescription', itemIndex, '');
-            (0, params_1.assertResolved)(this, rawDescription, this.getNode().parameters.groupDescription, 'Description', 'To clear the description, leave the field empty.', itemIndex);
+            const clearing = (0, params_1.clearingAsked)(this, 'groupDescriptionClear', 'Clear Description', itemIndex);
+            const rawDescription = clearing
+                ? ''
+                : (0, params_1.subjectParam)(this, 'groupDescription', 'Description', 'Clear Description', itemIndex);
+            if (!clearing) {
+                (0, params_1.assertResolved)(this, rawDescription, this.getNode().parameters.groupDescription, 'Description', 'To clear the description, leave the field empty.', itemIndex);
+            }
             const description = (0, params_1.asText)(rawDescription, 'Description');
             if ((0, params_1.textLength)(description) > MAX_DESCRIPTION_LENGTH) {
                 throw new n8n_workflow_1.NodeOperationError(this.getNode(), `Description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters`, { itemIndex });
@@ -212,11 +227,16 @@ async function buildGroupRequest(operation, itemIndex) {
             // Like updateDescription, an empty string is valid and clears the label, so an
             // expression that resolved to nothing or rendered only template whitespace must
             // not silently clear it.
-            const rawLabel = this.getNodeParameter('groupMemberLabel', itemIndex, '');
+            const clearing = (0, params_1.clearingAsked)(this, 'groupMemberLabelClear', 'Clear Member Label', itemIndex);
+            const rawLabel = clearing
+                ? ''
+                : (0, params_1.subjectParam)(this, 'groupMemberLabel', 'Member label', 'Clear Member Label', itemIndex);
             if (rawLabel === null || Array.isArray(rawLabel)) {
-                throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Member label must be text, not null or a list. To clear the member label, leave the field empty.', { itemIndex });
+                throw new n8n_workflow_1.NodeOperationError(this.getNode(), `Member label must be text, not null or a list. To clear the member label, ${(0, params_1.groupsOptionalFields)(this) ? 'turn on Clear Member Label' : 'leave the field empty'}.`, { itemIndex });
             }
-            (0, params_1.assertResolved)(this, rawLabel, this.getNode().parameters.groupMemberLabel, 'Member label', 'To clear the member label, leave the field empty.', itemIndex);
+            if (!clearing) {
+                (0, params_1.assertResolved)(this, rawLabel, this.getNode().parameters.groupMemberLabel, 'Member label', 'To clear the member label, leave the field empty.', itemIndex);
+            }
             const label = (0, params_1.asText)(rawLabel, 'Member label');
             // GroupMemberLabelDto caps the label in UTF-16 code units (.length), not Unicode
             // code points, because Baileys slices with .slice(0, 30) and an astral emoji takes two.

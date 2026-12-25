@@ -37,8 +37,13 @@ async function buildProfileRequest(operation, itemIndex) {
             // A template expression renders missing fields as '', so one can resolve to
             // whitespace alone, which trims to the same empty string as a deliberate clear.
             // A real null, such as an empty database column, still clears it, as in 1.0.1.
-            const rawStatus = this.getNodeParameter('profileStatus', itemIndex, '');
-            (0, params_1.assertResolved)(this, rawStatus, this.getNode().parameters.profileStatus, 'Status', 'To clear the about text, leave the field empty.', itemIndex);
+            const clearing = (0, params_1.clearingAsked)(this, 'profileStatusClear', 'Clear Status', itemIndex);
+            const rawStatus = clearing
+                ? ''
+                : (0, params_1.subjectParam)(this, 'profileStatus', 'Status', 'Clear Status', itemIndex);
+            if (!clearing) {
+                (0, params_1.assertResolved)(this, rawStatus, this.getNode().parameters.profileStatus, 'Status', 'To clear the about text, leave the field empty.', itemIndex);
+            }
             const status = (0, params_1.asText)(rawStatus, 'Status');
             if ((0, params_1.textLength)(status) > MAX_STATUS_LENGTH) {
                 throw new n8n_workflow_1.NodeOperationError(this.getNode(), `Status cannot exceed ${MAX_STATUS_LENGTH} characters`, { itemIndex });

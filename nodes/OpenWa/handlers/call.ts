@@ -1,7 +1,7 @@
 import type { IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
-import { assertResolved, toEpochMs } from './params';
+import { assertResolved, toEpochMs, optionalParam, storedOptionalParam } from './params';
 import type { RequestSpec } from './types';
 
 /**
@@ -29,11 +29,11 @@ export async function buildCallRequest(
       return { endpoint: `${base}/${callId}/reject`, method: 'POST', body: {} };
     }
     case 'createLink': {
-      const raw = this.getNodeParameter('callLinkStartTime', itemIndex, '') as string;
+      const raw = optionalParam(this, 'callLinkStartTime', itemIndex) as string;
       assertResolved(
         this,
         raw,
-        this.getNode().parameters.callLinkStartTime,
+        storedOptionalParam(this, 'callLinkStartTime'),
         'Start time',
         'To start now, leave the field empty.',
         itemIndex,
