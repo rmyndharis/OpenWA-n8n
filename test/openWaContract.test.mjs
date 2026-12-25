@@ -499,7 +499,23 @@ function upstreamSources() {
   };
 }
 
-function checkContract(t, change) {
+// Stands in for GitHub: every file gets the listed answers in turn, and the last one from then on.
+const downloadStub = `data:text/javascript,${encodeURIComponent(`
+  import { readFile } from 'node:fs/promises';
+  const answers = process.env.CONTRACT_ANSWERS.split(',');
+  const calls = new Map();
+  globalThis.fetch = async (url) => {
+    const path = new URL(url).pathname.split('/').slice(4).join('/');
+    const call = calls.get(path) ?? 0;
+    calls.set(path, call + 1);
+    const answer = answers[Math.min(call, answers.length - 1)];
+    if (answer === 'throw') throw new Error('socket hang up');
+    const body = answer === '200' ? await readFile(process.env.CONTRACT_DIR + '/' + path, 'utf8') : '';
+    return new Response(body, { status: Number(answer) });
+  };
+`)}`;
+
+function checkContract(t, change, answers) {
   const dir = mkdtempSync(join(tmpdir(), 'openwa-contract-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const files = upstreamSources();
@@ -508,9 +524,11 @@ function checkContract(t, change) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), source);
   }
-  return spawnSync(process.execPath, ['scripts/check-openwa-contract.mjs', dir], {
+  const script = 'scripts/check-openwa-contract.mjs';
+  return spawnSync(process.execPath, answers ? ['--import', downloadStub, script] : [script, dir], {
     cwd: new URL('..', import.meta.url),
     encoding: 'utf8',
+    env: { ...process.env, CONTRACT_DIR: dir, CONTRACT_ANSWERS: answers ?? '' },
   });
 }
 
@@ -519,6 +537,22 @@ test('the contract checker accepts a complete source contract', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.includes(snapshot.version), result.stdout);
 });
+
+for (const [label, answers, refusal] of [
+  ['tries a download three times when GitHub answers 503', '503,503,200'],
+  ['tries a download again when GitHub answers 429', '429,200'],
+  ['tries a download again when the connection fails', 'throw,200'],
+  ['gives up on a download after three 503 answers', '503,503,503,200', /^src\/.+: HTTP 503$/m],
+  ['gives up on a download after three failed connections', 'throw,throw,throw,200', /^src\/.+: socket hang up$/m],
+  ['does not repeat a download GitHub answers with 404', '404,200', /^src\/.+: HTTP 404$/m],
+]) {
+  test(`the contract checker ${label}`, (t) => {
+    const result = checkContract(t, undefined, answers);
+    if (!refusal) return assert.equal(result.status, 0, result.stderr);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, refusal);
+  });
+}
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
   const fields = properties.find((p) => p.name === 'keyFields');
