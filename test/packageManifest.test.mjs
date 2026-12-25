@@ -33,11 +33,15 @@ test('every node and credential listed in package.json loads and is exported by 
   }
 });
 
-test('every node icon exists next to the compiled node', () => {
-  for (const file of manifest.n8n.nodes) {
-    const { icon } = load(file).description;
-    assert.match(icon, /^file:/);
-    assert.ok(existsSync(join(root, dirname(file), icon.slice('file:'.length))), `${icon} is missing`);
+test('every node and credential icon exists next to the compiled file, for both themes', () => {
+  for (const file of [...manifest.n8n.nodes, ...manifest.n8n.credentials]) {
+    const loaded = load(file);
+    const { icon } = loaded.description ?? loaded;
+    assert.deepEqual(Object.keys(icon), ['light', 'dark'], `${file} needs a light and a dark icon`);
+    for (const themed of Object.values(icon)) {
+      assert.match(themed, /^file:/);
+      assert.ok(existsSync(join(root, dirname(file), themed.slice('file:'.length))), `${themed} is missing`);
+    }
   }
 });
 

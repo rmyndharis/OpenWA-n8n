@@ -6,7 +6,7 @@ class OpenWaApi {
         this.name = 'openWaApi';
         this.displayName = 'OpenWA API';
         this.documentationUrl = 'https://github.com/rmyndharis/OpenWA';
-        this.icon = 'file:openwa.svg';
+        this.icon = { light: 'file:openwa.svg', dark: 'file:openwa.dark.svg' };
         this.properties = [
             {
                 displayName: 'Server URL',

@@ -165,6 +165,34 @@ export declare function toEpochMs(ctx: IExecuteFunctions, raw: unknown, label: s
 export declare function optionalNonBlank(ctx: IExecuteFunctions, value: string | undefined, label: string, itemIndex: number, maxLength?: number, remedy?: string): string | undefined;
 export declare function toStringList(raw: unknown, label: string): string[];
 /**
+ * Whether this node keeps its optional fields in collections and asks for a clearing
+ * with a switch, as node version 3 does. Versions 1 and 2 hold those fields at the top
+ * level and read an empty one as the clearing.
+ */
+export declare function groupsOptionalFields(ctx: Pick<IExecuteFunctions, 'getNode'>): boolean;
+/**
+ * Reads an optional field by the name versions 1 and 2 give it. On version 3 it comes
+ * from its collection, where a field that was not added reads as the empty one.
+ */
+export declare function optionalParam(ctx: IExecuteFunctions, name: string, itemIndex: number, fallback?: unknown): unknown;
+/** The same field as n8n stores it, unresolved: an expression is a string starting with '='. */
+export declare function storedOptionalParam(ctx: Pick<IExecuteFunctions, 'getNode'>, name: string): unknown;
+/**
+ * Whether a version 3 node asked for the clearing with its switch. These switches
+ * delete something, so the value has to say which it is: true or false, as a boolean
+ * or as its text. Read for truthiness, the text 'false' would delete; compared against
+ * true alone, the text 'true' would write the field's value where a deletion was asked.
+ * Anything else is refused, an expression that found nothing included. Versions 1 and
+ * 2 have no switch.
+ */
+export declare function clearingAsked(ctx: IExecuteFunctions, switchName: string, switchLabel: string, itemIndex: number): boolean;
+/**
+ * Reads a field whose empty value versions 1 and 2 take for a clearing. Version 3
+ * asks for the clearing with a switch, so there the field must hold a value: an
+ * expression that found nothing cannot pass for the clearing.
+ */
+export declare function subjectParam(ctx: IExecuteFunctions, name: string, label: string, switchLabel: string, itemIndex: number): unknown;
+/**
  * Reads the optional Idempotency Key parameter and returns the `Idempotency-Key`
  * header map when set. Refuses whitespace, control characters, non-ASCII text,
  * non-strings, or keys longer than 255 characters before any request is sent.

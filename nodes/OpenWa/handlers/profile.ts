@@ -2,7 +2,14 @@ import type { IExecuteFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { sanitizePathParam } from '../../shared/sanitizePathParam';
 import { assertImageMedia, resolveMediaSource, type MediaParamNames } from '../media';
-import { requireText, asText, assertResolved, textLength } from './params';
+import {
+  requireText,
+  asText,
+  assertResolved,
+  textLength,
+  clearingAsked,
+  subjectParam,
+} from './params';
 import type { RequestSpec } from './types';
 
 const PICTURE_MEDIA: MediaParamNames = {
@@ -47,15 +54,20 @@ export async function buildProfileRequest(
       // A template expression renders missing fields as '', so one can resolve to
       // whitespace alone, which trims to the same empty string as a deliberate clear.
       // A real null, such as an empty database column, still clears it, as in 1.0.1.
-      const rawStatus = this.getNodeParameter('profileStatus', itemIndex, '');
-      assertResolved(
-        this,
-        rawStatus,
-        this.getNode().parameters.profileStatus,
-        'Status',
-        'To clear the about text, leave the field empty.',
-        itemIndex,
-      );
+      const clearing = clearingAsked(this, 'profileStatusClear', 'Clear Status', itemIndex);
+      const rawStatus = clearing
+        ? ''
+        : subjectParam(this, 'profileStatus', 'Status', 'Clear Status', itemIndex);
+      if (!clearing) {
+        assertResolved(
+          this,
+          rawStatus,
+          this.getNode().parameters.profileStatus,
+          'Status',
+          'To clear the about text, leave the field empty.',
+          itemIndex,
+        );
+      }
       const status = asText(rawStatus, 'Status');
       if (textLength(status) > MAX_STATUS_LENGTH) {
         throw new NodeOperationError(

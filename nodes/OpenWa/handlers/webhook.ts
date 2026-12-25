@@ -17,6 +17,8 @@ import {
   optionalNonBlank,
   toQueryParams,
   toStringList,
+  optionalParam,
+  storedOptionalParam,
 } from './params';
 import type { RequestSpec } from './types';
 
@@ -182,9 +184,9 @@ export async function buildWebhookRequest(
       throw new NodeOperationError(this.getNode(), 'URL cannot be empty', { itemIndex });
     }
     const body: Record<string, unknown> = { url, events };
-    const rawWebhookSecret: unknown = this.getNodeParameter('webhookSecret', itemIndex, '');
+    const rawWebhookSecret: unknown = optionalParam(this, 'webhookSecret', itemIndex);
     assertSecretLength(this.getNode(), rawWebhookSecret, itemIndex);
-    if (isWebhookSecretMissing(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+    if (isWebhookSecretMissing(rawWebhookSecret, storedOptionalParam(this, 'webhookSecret'))) {
       throw new NodeOperationError(this.getNode(), WEBHOOK_SECRET_MISSING, { itemIndex });
     }
     const webhookSecret = normalizeWebhookSecret(rawWebhookSecret);
@@ -200,7 +202,12 @@ export async function buildWebhookRequest(
     assertFieldsResolved(
       this,
       fieldsNeedingValue(createFields),
-      { filters: 'Filters', headers: 'Headers', retryCount: 'Retry Count' },
+      {
+        filters: 'Filters',
+        headers: 'Headers',
+        retryCount: 'Retry Count',
+        secret: 'Webhook Secret',
+      },
       LEAVE_UNSET,
       itemIndex,
       this.getNode().parameters.webhookCreateFields,

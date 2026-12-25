@@ -19,7 +19,9 @@ async function buildTemplateRequest(operation, itemIndex) {
         return { endpoint: base, method: 'GET', body: {} };
     }
     if (operation === 'create') {
-        const { templateBody, templateHeader, templateFooter } = this.getNode().parameters;
+        const { templateBody } = this.getNode().parameters;
+        const templateHeader = (0, params_1.storedOptionalParam)(this, 'templateHeader');
+        const templateFooter = (0, params_1.storedOptionalParam)(this, 'templateFooter');
         (0, params_1.assertKeepsPlaceholders)(this, templateBody, 'Body', itemIndex);
         (0, params_1.assertKeepsPlaceholders)(this, templateHeader, 'Header', itemIndex);
         (0, params_1.assertKeepsPlaceholders)(this, templateFooter, 'Footer', itemIndex);
@@ -27,8 +29,8 @@ async function buildTemplateRequest(operation, itemIndex) {
             name: (0, params_1.assertStoredName)(this, (0, params_1.requireText)(this, 'templateName', 'Template name', itemIndex, MAX_NAME_LENGTH), 'Template name', MAX_NAME_LENGTH, itemIndex),
             body: (0, params_1.requireText)(this, 'templateBody', 'Template body', itemIndex, MAX_BODY_LENGTH),
         };
-        const header = (0, params_1.asText)(this.getNodeParameter('templateHeader', itemIndex, ''), 'Header');
-        const footer = (0, params_1.asText)(this.getNodeParameter('templateFooter', itemIndex, ''), 'Footer');
+        const header = (0, params_1.asText)((0, params_1.optionalParam)(this, 'templateHeader', itemIndex), 'Header');
+        const footer = (0, params_1.asText)((0, params_1.optionalParam)(this, 'templateFooter', itemIndex), 'Footer');
         if (header) {
             if ((0, params_1.textLength)(header) > MAX_HEADER_FOOTER_LENGTH) {
                 throw new n8n_workflow_1.NodeOperationError(this.getNode(), `Header cannot exceed ${MAX_HEADER_FOOTER_LENGTH} characters`, { itemIndex });

@@ -12,6 +12,9 @@ import {
   textLength,
   inviteCodeFrom,
   readIdempotencyKeyHeader,
+  clearingAsked,
+  groupsOptionalFields,
+  subjectParam,
 } from './params';
 import { assertImageMedia, resolveMediaSource, type MediaParamNames } from '../media';
 import type { RequestSpec } from './types';
@@ -173,21 +176,41 @@ export async function buildGroupRequest(
     case 'approveMembershipRequests':
     case 'rejectMembershipRequests': {
       const action = operation === 'approveMembershipRequests' ? 'approve' : 'reject';
-      const requesters = toStringList(
-        this.getNodeParameter('groupRequestParticipants', itemIndex, ''),
-        'Requesters',
-      );
+      // Version 3 asks for every pending request with a switch, and the field must
+      // then name somebody.
+      const everyone = clearingAsked(this, 'groupRequestAll', 'All Pending Requests', itemIndex);
+      const requesters = everyone
+        ? []
+        : toStringList(
+            subjectParam(
+              this,
+              'groupRequestParticipants',
+              'Requesters',
+              'All Pending Requests',
+              itemIndex,
+            ),
+            'Requesters',
+          );
+      if (!everyone && requesters.length === 0 && groupsOptionalFields(this)) {
+        throw new NodeOperationError(
+          this.getNode(),
+          'Requesters names nobody. To act on every pending request, turn on All Pending Requests.',
+          { itemIndex },
+        );
+      }
       // Only a field left empty means "every pending request". An expression that
       // found nobody reads the same after resolution, and acting on everyone then
       // admits or turns away the whole queue, which cannot be undone.
-      assertListResolved(
-        this,
-        this.getNode().parameters.groupRequestParticipants,
-        requesters,
-        'Requesters',
-        'To act on every pending request, leave the field empty instead of using an expression.',
-        itemIndex,
-      );
+      if (!groupsOptionalFields(this)) {
+        assertListResolved(
+          this,
+          this.getNode().parameters.groupRequestParticipants,
+          requesters,
+          'Requesters',
+          'To act on every pending request, leave the field empty instead of using an expression.',
+          itemIndex,
+        );
+      }
       if (requesters.length > MAX_PARTICIPANTS) {
         throw new NodeOperationError(
           this.getNode(),
@@ -274,15 +297,20 @@ export async function buildGroupRequest(
       // nothing (a missing input field) must not read as one, nor a template
       // expression whose missing fields rendered to whitespace alone. A real null,
       // such as an empty database column, still clears it, as it did in 1.0.1.
-      const rawDescription = this.getNodeParameter('groupDescription', itemIndex, '');
-      assertResolved(
-        this,
-        rawDescription,
-        this.getNode().parameters.groupDescription,
-        'Description',
-        'To clear the description, leave the field empty.',
-        itemIndex,
-      );
+      const clearing = clearingAsked(this, 'groupDescriptionClear', 'Clear Description', itemIndex);
+      const rawDescription = clearing
+        ? ''
+        : subjectParam(this, 'groupDescription', 'Description', 'Clear Description', itemIndex);
+      if (!clearing) {
+        assertResolved(
+          this,
+          rawDescription,
+          this.getNode().parameters.groupDescription,
+          'Description',
+          'To clear the description, leave the field empty.',
+          itemIndex,
+        );
+      }
       const description = asText(rawDescription, 'Description');
       if (textLength(description) > MAX_DESCRIPTION_LENGTH) {
         throw new NodeOperationError(
@@ -301,22 +329,34 @@ export async function buildGroupRequest(
       // Like updateDescription, an empty string is valid and clears the label, so an
       // expression that resolved to nothing or rendered only template whitespace must
       // not silently clear it.
-      const rawLabel = this.getNodeParameter('groupMemberLabel', itemIndex, '');
+      const clearing = clearingAsked(
+        this,
+        'groupMemberLabelClear',
+        'Clear Member Label',
+        itemIndex,
+      );
+      const rawLabel = clearing
+        ? ''
+        : subjectParam(this, 'groupMemberLabel', 'Member label', 'Clear Member Label', itemIndex);
       if (rawLabel === null || Array.isArray(rawLabel)) {
         throw new NodeOperationError(
           this.getNode(),
-          'Member label must be text, not null or a list. To clear the member label, leave the field empty.',
+          `Member label must be text, not null or a list. To clear the member label, ${
+            groupsOptionalFields(this) ? 'turn on Clear Member Label' : 'leave the field empty'
+          }.`,
           { itemIndex },
         );
       }
-      assertResolved(
-        this,
-        rawLabel,
-        this.getNode().parameters.groupMemberLabel,
-        'Member label',
-        'To clear the member label, leave the field empty.',
-        itemIndex,
-      );
+      if (!clearing) {
+        assertResolved(
+          this,
+          rawLabel,
+          this.getNode().parameters.groupMemberLabel,
+          'Member label',
+          'To clear the member label, leave the field empty.',
+          itemIndex,
+        );
+      }
       const label = asText(rawLabel, 'Member label');
       // GroupMemberLabelDto caps the label in UTF-16 code units (.length), not Unicode
       // code points, because Baileys slices with .slice(0, 30) and an astral emoji takes two.

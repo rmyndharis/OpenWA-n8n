@@ -10,6 +10,8 @@ import {
   requireText,
   asText,
   textLength,
+  optionalParam,
+  storedOptionalParam,
 } from './params';
 import type { RequestSpec } from './types';
 
@@ -38,7 +40,9 @@ export async function buildTemplateRequest(
   }
 
   if (operation === 'create') {
-    const { templateBody, templateHeader, templateFooter } = this.getNode().parameters;
+    const { templateBody } = this.getNode().parameters;
+    const templateHeader = storedOptionalParam(this, 'templateHeader');
+    const templateFooter = storedOptionalParam(this, 'templateFooter');
     assertKeepsPlaceholders(this, templateBody, 'Body', itemIndex);
     assertKeepsPlaceholders(this, templateHeader, 'Header', itemIndex);
     assertKeepsPlaceholders(this, templateFooter, 'Footer', itemIndex);
@@ -52,8 +56,8 @@ export async function buildTemplateRequest(
       ),
       body: requireText(this, 'templateBody', 'Template body', itemIndex, MAX_BODY_LENGTH),
     };
-    const header = asText(this.getNodeParameter('templateHeader', itemIndex, ''), 'Header');
-    const footer = asText(this.getNodeParameter('templateFooter', itemIndex, ''), 'Footer');
+    const header = asText(optionalParam(this, 'templateHeader', itemIndex), 'Header');
+    const footer = asText(optionalParam(this, 'templateFooter', itemIndex), 'Footer');
     if (header) {
       if (textLength(header) > MAX_HEADER_FOOTER_LENGTH) {
         throw new NodeOperationError(

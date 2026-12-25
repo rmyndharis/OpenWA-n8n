@@ -13,18 +13,69 @@ const webhookEvents_1 = require("../shared/webhookEvents");
 const serverUrl_1 = require("../shared/serverUrl");
 const loadOptions_1 = require("../OpenWa/loadOptions");
 const params_1 = require("../OpenWa/handlers/params");
+/** The two optional fields. Node version 1 shows them at the top level, version 2 under Options. */
+const WEBHOOK_SECRET_FIELD = {
+    displayName: 'Webhook Secret',
+    name: 'webhookSecret',
+    type: 'string',
+    typeOptions: {
+        password: true,
+    },
+    default: '',
+    description: 'Optional shared secret, at least 16 characters (the server rejects a shorter one at registration). If set, it is registered with OpenWA at webhook creation and every delivery is verified against its X-OpenWA-Signature (HMAC-SHA256) header; deliveries that fail verification are dropped. Changing or clearing the secret (or changing the events or session) re-registers the webhook automatically on the next activation.',
+};
+const FILTERS_FIELD = {
+    displayName: 'Filters',
+    name: 'filters',
+    type: 'json',
+    default: '',
+    description: 'Server-side filters as JSON: <code>{"conditions":[{"field":"type","operator":"is","value":["text"]}]}</code>. Conditions are ANDed, at most 20. Fields: <code>sender</code>, <code>recipient</code>, <code>body</code>, <code>type</code>, <code>isGroup</code>, <code>kind</code>, <code>chatId</code>, <code>fromMe</code>, <code>hasMedia</code> and <code>mentions</code>. ID, mentions, type and kind values are non-empty arrays; body is text and boolean values are real booleans. <code>chatId</code> scopes a conversation (server 0.23.6 or later); on 0.25.0 or later it also scopes Message Ack and Message Failed when their payload carries the chat. <code>sender</code> still suppresses acks without a sender. An <code>is</code> condition on a missing ID, type or kind suppresses that event; a missing boolean reads as false, and a reaction, deletion, ack or receipt carries no <code>isGroup</code>. <code>kind</code> (server 0.23.4 or later) is individual, group, channel, status, broadcast or unknown; use it, not <code>isGroup</code>, to keep only direct chats. Filters narrow only message events; every other event, such as chat.update, arrives regardless. A filtered-out delivery is silent. Each Trigger registers its own webhook (16 per session by default). Give each filter set its own Trigger and URL: activation removes other registrations using the same URL, and filter changes re-register on activation.',
+};
+/**
+ * A node saved in a workflow keeps its version, and n8n drops a parameter that the
+ * description does not declare for that version, so the top-level form stays declared.
+ */
+const VERSION_1_SECRET = {
+    ...WEBHOOK_SECRET_FIELD,
+    displayOptions: { show: { '@version': [1] } },
+};
+const VERSION_1_FILTERS = {
+    ...FILTERS_FIELD,
+    displayOptions: { show: { '@version': [1] } },
+};
+/** Whether the node keeps the two under Options, as node version 2 does. */
+function hasOptions(ctx) {
+    return ctx.getNode().typeVersion >= 2;
+}
+/** Reads one of the two: from the top level on node version 1, from Options on version 2. */
+function optionField(ctx, name) {
+    if (!hasOptions(ctx)) {
+        return ctx.getNodeParameter(name, '');
+    }
+    const options = ctx.getNodeParameter('options', {});
+    return options && name in options ? options[name] : '';
+}
+/** The same field as n8n stores it, unresolved: an expression is a string starting with '='. */
+function storedOptionField(ctx, name) {
+    const { parameters } = ctx.getNode();
+    return hasOptions(ctx)
+        ? parameters.options?.[name]
+        : parameters[name];
+}
 /** Filters that were asked for and did not arrive would let every selected event through. */
 function assertFiltersResolved(ctx) {
-    (0, params_1.assertResolved)(ctx, ctx.getNodeParameter('filters', ''), ctx.getNode().parameters.filters, 'Filters', 'To receive every selected event, leave the field empty.');
+    (0, params_1.assertResolved)(ctx, optionField(ctx, 'filters'), storedOptionField(ctx, 'filters'), 'Filters', 'To receive every selected event, leave the field empty.');
 }
 class OpenWaTrigger {
     constructor() {
         this.description = {
             displayName: 'OpenWA Trigger',
             name: 'openWaTrigger',
-            icon: 'file:openwa.svg',
+            icon: { light: 'file:openwa.svg', dark: 'file:openwa.dark.svg' },
             group: ['trigger'],
-            version: 1,
+            // Version 2 keeps Webhook Secret and Filters under Options; version 1 shows them
+            // at the top level. A node saved in a workflow keeps its version.
+            version: [1, 2],
             subtitle: '={{Array.isArray($parameter["events"]) ? $parameter["events"].join(", ") : String($parameter["events"] ?? "")}}',
             description: 'Starts workflow when OpenWA events occur',
             defaults: {
@@ -73,29 +124,24 @@ class OpenWaTrigger {
                     required: true,
                     description: 'The events to listen to',
                 },
-                {
-                    displayName: 'Webhook Secret',
-                    name: 'webhookSecret',
-                    type: 'string',
-                    typeOptions: {
-                        password: true,
-                    },
-                    default: '',
-                    description: 'Optional shared secret, at least 16 characters (the server rejects a shorter one at registration). If set, it is registered with OpenWA at webhook creation and every delivery is verified against its X-OpenWA-Signature (HMAC-SHA256) header; deliveries that fail verification are dropped. Changing or clearing the secret (or changing the events or session) re-registers the webhook automatically on the next activation.',
-                },
-                {
-                    displayName: 'Filters',
-                    name: 'filters',
-                    type: 'json',
-                    default: '',
-                    description: 'Server-side filters as JSON: <code>{"conditions":[{"field":"type","operator":"is","value":["text"]}]}</code>. Conditions are ANDed, at most 20. Fields: <code>sender</code>, <code>recipient</code>, <code>body</code>, <code>type</code>, <code>isGroup</code>, <code>kind</code>, <code>chatId</code>, <code>fromMe</code>, <code>hasMedia</code> and <code>mentions</code>. ID, mentions, type and kind values are non-empty arrays; body is text and boolean values are real booleans. <code>chatId</code> scopes a conversation (server 0.23.6 or later); on 0.25.0 or later it also scopes Message Ack and Message Failed when their payload carries the chat. <code>sender</code> still suppresses acks without a sender. An <code>is</code> condition on a missing ID, type or kind suppresses that event; a missing boolean reads as false, and a reaction, deletion, ack or receipt carries no <code>isGroup</code>. <code>kind</code> (server 0.23.4 or later) is individual, group, channel, status, broadcast or unknown; use it, not <code>isGroup</code>, to keep only direct chats. Filters narrow only message events; every other event, such as chat.update, arrives regardless. A filtered-out delivery is silent. Each Trigger registers its own webhook (16 per session by default). Give each filter set its own Trigger and URL: activation removes other registrations using the same URL, and filter changes re-register on activation.',
-                },
+                VERSION_1_SECRET,
+                VERSION_1_FILTERS,
                 {
                     displayName: 'Deduplicate Deliveries',
                     name: 'deduplicateDeliveries',
                     type: 'boolean',
+                    required: true,
                     default: false,
                     description: "Whether to drop a repeated delivery of the same event, keyed on the envelope's event name and idempotencyKey. OpenWA retries a failed POST and replays a delivery that a gateway crash interrupted, both under the same idempotencyKey, and either can otherwise run this workflow twice. Including the event name preserves both message.sent and message.received deliveries for Note-to-Self messages, which share one idempotencyKey. Best-effort: n8n saves the record of seen events once per delivery, so deliveries that overlap can each miss the other, and a replay of one of them can then still run. From n8n 2.19.2 until n8n fixed it in 2.46 (the fix is in the source of 2.46.4 and later), n8n does not save the record at all, so the option has no effect there; de-duplicate downstream on (event, idempotencyKey) instead.",
+                },
+                {
+                    displayName: 'Options',
+                    name: 'options',
+                    type: 'collection',
+                    placeholder: 'Add Option',
+                    default: {},
+                    displayOptions: { show: { '@version': [2] } },
+                    options: [FILTERS_FIELD, WEBHOOK_SECRET_FIELD],
                 },
                 {
                     displayName: 'Each event arrives as an envelope: <code>event</code>, <code>timestamp</code>, <code>sessionId</code>, <code>idempotencyKey</code>, <code>deliveryId</code>, and the event payload under <code>data</code>. Read message fields from <code>data</code> (e.g. <code>{{ $json.data }}</code>). To de-duplicate downstream, key on <code>(event, idempotencyKey)</code> (Note-to-Self messages share one <code>idempotencyKey</code> across <code>message.sent</code> and <code>message.received</code>); <code>idempotencyKey</code> is reused across retries and crash replays while <code>deliveryId</code> stays the same on a retry and changes on every replay. Some payloads carry extra fields under <code>data</code>, e.g. <code>isForwarded: true</code> (with <code>forwardingScore</code> when positive) on a forwarded message, <code>type: "masked"</code> for a withheld business message, <code>revokedId</code> on a <code>message.revoked</code> event, <code>album</code> (album header ID and optional index) on a Baileys album photo or video, <code>hdCopyOf</code> on the copy WhatsApp sends beside a photo or video (Baileys from OpenWA 0.34.0, both engines from 0.41.3), and <code>adReferral</code> on a Baileys Click-to-WhatsApp ad message (OpenWA 0.38.0 or later).',
@@ -122,10 +168,10 @@ class OpenWaTrigger {
                     const sessionId = (0, sanitizePathParam_1.sanitizePathParam)(this.getNodeParameter('sessionId'), 'Session ID');
                     const webhookUrl = this.getNodeWebhookUrl('default') ?? '';
                     const rawEvents = this.getNodeParameter('events');
-                    const rawSecret = this.getNodeParameter('webhookSecret', '');
+                    const rawSecret = optionField(this, 'webhookSecret');
                     // Before the hash comparison: a missing secret or filter reads as a changed one
                     // there, and the registration would be deleted for an activation that then fails.
-                    if ((0, webhookSecret_1.isWebhookSecretMissing)(rawSecret, this.getNode().parameters.webhookSecret)) {
+                    if ((0, webhookSecret_1.isWebhookSecretMissing)(rawSecret, storedOptionField(this, 'webhookSecret'))) {
                         throw new n8n_workflow_1.NodeOperationError(this.getNode(), webhookSecret_1.WEBHOOK_SECRET_MISSING);
                     }
                     assertFiltersResolved(this);
@@ -169,7 +215,7 @@ class OpenWaTrigger {
                         events: rawEvents,
                         secret: (0, webhookSecret_1.normalizeWebhookSecret)(rawSecret) ?? '',
                         sessionId,
-                        filters: this.getNodeParameter('filters', ''),
+                        filters: optionField(this, 'filters'),
                     });
                     if (webhookData.configHash !== currentHash) {
                         return discardRegistration();
@@ -222,7 +268,7 @@ class OpenWaTrigger {
                     };
                     let wantedFilters;
                     try {
-                        wantedFilters = (0, jsonParam_1.parseJsonParam)(this.getNodeParameter('filters', ''));
+                        wantedFilters = (0, jsonParam_1.parseJsonParam)(optionField(this, 'filters'));
                     }
                     catch {
                         // Unreachable today: the config hash above fingerprints malformed filter
@@ -259,12 +305,12 @@ class OpenWaTrigger {
                     }
                     // A short secret is rejected by the server's registration floor; failing
                     // here names the field instead of surfacing a raw 400 mid-activation.
-                    const rawWebhookSecret = this.getNodeParameter('webhookSecret', '');
+                    const rawWebhookSecret = optionField(this, 'webhookSecret');
                     const secretProblem = (0, webhookSecret_1.webhookSecretProblem)(rawWebhookSecret);
                     if (secretProblem) {
                         throw new n8n_workflow_1.NodeOperationError(this.getNode(), secretProblem);
                     }
-                    if ((0, webhookSecret_1.isWebhookSecretMissing)(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+                    if ((0, webhookSecret_1.isWebhookSecretMissing)(rawWebhookSecret, storedOptionField(this, 'webhookSecret'))) {
                         throw new n8n_workflow_1.NodeOperationError(this.getNode(), webhookSecret_1.WEBHOOK_SECRET_MISSING);
                     }
                     const normalizedSecret = (0, webhookSecret_1.normalizeWebhookSecret)(rawWebhookSecret) ?? '';
@@ -283,7 +329,7 @@ class OpenWaTrigger {
                     assertFiltersResolved(this);
                     let parsedFilters;
                     try {
-                        parsedFilters = (0, jsonParam_1.parseJsonParam)(this.getNodeParameter('filters', ''));
+                        parsedFilters = (0, jsonParam_1.parseJsonParam)(optionField(this, 'filters'));
                     }
                     catch {
                         throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Filters must be valid JSON');
@@ -345,7 +391,7 @@ class OpenWaTrigger {
                         events,
                         secret: normalizedSecret,
                         sessionId,
-                        filters: this.getNodeParameter('filters', ''),
+                        filters: optionField(this, 'filters'),
                     });
                     return true;
                 },
@@ -394,9 +440,9 @@ class OpenWaTrigger {
         }
         // Verify the HMAC-SHA256 signature when a secret is configured. OpenWA signs
         // the raw request body and sends it as `X-OpenWA-Signature: sha256=<hex>`.
-        const rawSecret = this.getNodeParameter('webhookSecret', '');
+        const rawSecret = optionField(this, 'webhookSecret');
         const webhookSecret = (0, webhookSecret_1.normalizeWebhookSecret)(rawSecret) ?? '';
-        if ((0, webhookSecret_1.isWebhookSecretMissing)(rawSecret, this.getNode().parameters.webhookSecret)) {
+        if ((0, webhookSecret_1.isWebhookSecretMissing)(rawSecret, storedOptionField(this, 'webhookSecret'))) {
             this.logger.warn('OpenWA Trigger cannot verify the delivery signature: the Webhook Secret expression resolved to no text. Fix the expression, or leave the field empty to receive unsigned deliveries.');
             this.getResponseObject().status(401).send('Unauthorized');
             return { noWebhookResponse: true };

@@ -9,6 +9,10 @@ import {
   toEpochMs,
   toQueryParams,
   toStringList,
+  clearingAsked,
+  optionalParam,
+  storedOptionalParam,
+  subjectParam,
 } from './params';
 import type { RequestSpec } from './types';
 
@@ -62,14 +66,14 @@ export async function buildChatRequest(
       // Omit the field entirely when nothing was named: the DTO sets `minItems: 1`,
       // so an empty array is refused, and `null` reaches the Baileys adapter and 400s.
       const messageIds = toStringList(
-        this.getNodeParameter('readMessageIds', itemIndex, ''),
+        optionalParam(this, 'readMessageIds', itemIndex),
         'Message IDs',
       );
       // The server refuses an empty array so that "named nothing" never reads as "the
       // newest message"; an expression that found no IDs must not collapse into it here.
       assertListResolved(
         this,
-        this.getNode().parameters.readMessageIds,
+        storedOptionalParam(this, 'readMessageIds'),
         messageIds,
         'Message IDs',
         'To mark the chat read without naming messages, leave the field empty instead of using an expression.',
@@ -106,16 +110,21 @@ export async function buildChatRequest(
         body: { chatId, pin: this.getNodeParameter('pin', itemIndex, true) as boolean },
       };
     case 'mute': {
-      const raw = this.getNodeParameter('muteUntil', itemIndex, '') as string;
+      const unmute = clearingAsked(this, 'muteClear', 'Unmute', itemIndex);
+      const raw = unmute
+        ? ''
+        : (subjectParam(this, 'muteUntil', 'Mute Until', 'Unmute', itemIndex) as string);
       // An expression that found nothing is not the empty field: it would unmute a chat
       // the workflow meant to mute. A real '' still unmutes, as a whole-value one does elsewhere.
-      assertFieldsResolved(
-        this,
-        { muteUntil: raw },
-        { muteUntil: 'Mute Until' },
-        'To unmute, leave the field empty.',
-        itemIndex,
-      );
+      if (!unmute) {
+        assertFieldsResolved(
+          this,
+          { muteUntil: raw },
+          { muteUntil: 'Mute Until' },
+          'To unmute, leave the field empty.',
+          itemIndex,
+        );
+      }
       // The key is always present. Omitting it is a 400, while an explicit null is
       // how a chat is unmuted, so blank has to become null rather than disappear.
       const muteUntil = raw === '' ? null : toEpochMs(this, raw, 'Mute Until', itemIndex);

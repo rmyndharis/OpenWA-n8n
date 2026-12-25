@@ -18,8 +18,8 @@ async function buildCallRequest(operation, itemIndex) {
             return { endpoint: `${base}/${callId}/reject`, method: 'POST', body: {} };
         }
         case 'createLink': {
-            const raw = this.getNodeParameter('callLinkStartTime', itemIndex, '');
-            (0, params_1.assertResolved)(this, raw, this.getNode().parameters.callLinkStartTime, 'Start time', 'To start now, leave the field empty.', itemIndex);
+            const raw = (0, params_1.optionalParam)(this, 'callLinkStartTime', itemIndex);
+            (0, params_1.assertResolved)(this, raw, (0, params_1.storedOptionalParam)(this, 'callLinkStartTime'), 'Start time', 'To start now, leave the field empty.', itemIndex);
             // Both fields are required by the DTO. "Now" is the ordinary case, so a blank
             // picker means now rather than an omitted key, which would be a 400.
             const startTime = raw === '' || raw === null ? Date.now() : (0, params_1.toEpochMs)(this, raw, 'Start time', itemIndex);

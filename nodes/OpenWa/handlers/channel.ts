@@ -8,6 +8,7 @@ import {
   asText,
   textLength,
   inviteCodeFrom,
+  optionalParam,
 } from './params';
 import type { RequestSpec } from './types';
 
@@ -50,10 +51,7 @@ export async function buildChannelRequest(
     };
     // Omit rather than send '': an empty string validates and is forwarded as a
     // real empty description rather than "no description".
-    const description = asText(
-      this.getNodeParameter('channelDescription', itemIndex, ''),
-      'Description',
-    );
+    const description = asText(optionalParam(this, 'channelDescription', itemIndex), 'Description');
     if (description) {
       if (textLength(description) > 2048) {
         throw new NodeOperationError(

@@ -120,9 +120,9 @@ async function buildWebhookRequest(operation, itemIndex) {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'URL cannot be empty', { itemIndex });
         }
         const body = { url, events };
-        const rawWebhookSecret = this.getNodeParameter('webhookSecret', itemIndex, '');
+        const rawWebhookSecret = (0, params_1.optionalParam)(this, 'webhookSecret', itemIndex);
         assertSecretLength(this.getNode(), rawWebhookSecret, itemIndex);
-        if ((0, webhookSecret_1.isWebhookSecretMissing)(rawWebhookSecret, this.getNode().parameters.webhookSecret)) {
+        if ((0, webhookSecret_1.isWebhookSecretMissing)(rawWebhookSecret, (0, params_1.storedOptionalParam)(this, 'webhookSecret'))) {
             throw new n8n_workflow_1.NodeOperationError(this.getNode(), webhookSecret_1.WEBHOOK_SECRET_MISSING, { itemIndex });
         }
         const webhookSecret = (0, webhookSecret_1.normalizeWebhookSecret)(rawWebhookSecret);
@@ -132,7 +132,12 @@ async function buildWebhookRequest(operation, itemIndex) {
         // The same three optional fields the Update operation already exposes. Filters
         // are what let the gateway drop uninteresting events before they ever reach n8n.
         const createFields = this.getNodeParameter('webhookCreateFields', itemIndex, {});
-        (0, params_1.assertFieldsResolved)(this, fieldsNeedingValue(createFields), { filters: 'Filters', headers: 'Headers', retryCount: 'Retry Count' }, params_1.LEAVE_UNSET, itemIndex, this.getNode().parameters.webhookCreateFields);
+        (0, params_1.assertFieldsResolved)(this, fieldsNeedingValue(createFields), {
+            filters: 'Filters',
+            headers: 'Headers',
+            retryCount: 'Retry Count',
+            secret: 'Webhook Secret',
+        }, params_1.LEAVE_UNSET, itemIndex, this.getNode().parameters.webhookCreateFields);
         if (createFields.retryCount !== undefined) {
             body.retryCount = createFields.retryCount;
         }

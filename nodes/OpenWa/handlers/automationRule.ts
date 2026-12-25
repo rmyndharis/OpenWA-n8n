@@ -10,6 +10,8 @@ import {
   assertStoredName,
   optionalNonBlank,
   requireText,
+  optionalParam,
+  storedOptionalParam,
 } from './params';
 import type { RequestSpec } from './types';
 
@@ -67,11 +69,11 @@ export async function buildAutomationRuleRequest(
     };
     // A rule without conditions answers everybody, so conditions that were asked for and
     // did not arrive stop here. Null too, as on Update.
-    const rawConditions: unknown = this.getNodeParameter('ruleConditions', itemIndex, '');
+    const rawConditions: unknown = optionalParam(this, 'ruleConditions', itemIndex);
     assertResolved(
       this,
       rawConditions ?? undefined,
-      this.getNode().parameters.ruleConditions,
+      storedOptionalParam(this, 'ruleConditions'),
       'Conditions',
       'To answer every regular chat, leave the field empty.',
       itemIndex,
@@ -88,7 +90,7 @@ export async function buildAutomationRuleRequest(
     assertFieldsResolved(
       this,
       fields as IDataObject,
-      { cooldownSeconds: 'Cooldown (Seconds)', enabled: 'Enabled' },
+      { conditions: 'Conditions', cooldownSeconds: 'Cooldown (Seconds)', enabled: 'Enabled' },
       LEAVE_UNSET,
       itemIndex,
     );

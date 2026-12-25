@@ -3100,12 +3100,12 @@ test('node version 1 keeps the whole array on one item, as every release before 
   assert.deepEqual(output[0][0].pairedItem, { item: 0 });
 });
 
-test('the node offers both versions and a new node gets the current one', () => {
+test('the node offers every version and a new node gets the current one', () => {
   const { description } = new OpenWa();
   // n8n gives a new node the last entry. Setting defaultVersion instead would
   // also work, but n8n then stops adding the Custom API Call entry to the
   // Resource dropdown, which every release so far has offered.
-  assert.deepEqual(description.version, [1, 2]);
+  assert.deepEqual(description.version, [1, 2, 3]);
   assert.equal(description.defaultVersion, undefined);
 });
 

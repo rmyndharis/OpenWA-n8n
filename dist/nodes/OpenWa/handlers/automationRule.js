@@ -39,15 +39,15 @@ async function buildAutomationRuleRequest(operation, itemIndex) {
         };
         // A rule without conditions answers everybody, so conditions that were asked for and
         // did not arrive stop here. Null too, as on Update.
-        const rawConditions = this.getNodeParameter('ruleConditions', itemIndex, '');
-        (0, params_1.assertResolved)(this, rawConditions ?? undefined, this.getNode().parameters.ruleConditions, 'Conditions', 'To answer every regular chat, leave the field empty.', itemIndex);
+        const rawConditions = (0, params_1.optionalParam)(this, 'ruleConditions', itemIndex);
+        (0, params_1.assertResolved)(this, rawConditions ?? undefined, (0, params_1.storedOptionalParam)(this, 'ruleConditions'), 'Conditions', 'To answer every regular chat, leave the field empty.', itemIndex);
         const conditions = parseConditions(this, rawConditions, itemIndex);
         if (conditions !== undefined) {
             body.conditions = conditions;
         }
         // Both carry server-side defaults, so they are only sent when the user set them.
         const fields = this.getNodeParameter('ruleFields', itemIndex, {});
-        (0, params_1.assertFieldsResolved)(this, fields, { cooldownSeconds: 'Cooldown (Seconds)', enabled: 'Enabled' }, params_1.LEAVE_UNSET, itemIndex);
+        (0, params_1.assertFieldsResolved)(this, fields, { conditions: 'Conditions', cooldownSeconds: 'Cooldown (Seconds)', enabled: 'Enabled' }, params_1.LEAVE_UNSET, itemIndex);
         if (fields.cooldownSeconds !== undefined) {
             body.cooldownSeconds = fields.cooldownSeconds;
         }
