@@ -58,8 +58,31 @@ jobs:
           fi
       - run: npm run lint
       - run: npm run format:check
+      # The contract check reads the OpenWA sources its fixture pins. Here a checkout
+      # made with the job's token supplies them: the anonymous downloads the script
+      # makes on its own were answered with 503 on runners, three tries in a row.
+      - name: Name the pinned OpenWA sources
+        id: openwa
+        run: node scripts/check-openwa-contract.mjs --pinned >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ steps.openwa.outputs.repository }}
+          ref: ${{ steps.openwa.outputs.commit }}
+          path: .openwa
+          sparse-checkout: src
+          persist-credentials: false
       - name: Verify the pinned OpenWA API contract
-        run: npm run check:openwa
+        env:
+          PINNED: ${{ steps.openwa.outputs.commit }}
+        # The directory goes before the next step, so that no later gate reads it.
+        run: |
+          fetched=$(git -C .openwa rev-parse HEAD)
+          if [ "$fetched" != "$PINNED" ]; then
+            echo "The checkout is at $fetched and the fixture pins $PINNED"
+            exit 1
+          fi
+          npm run check:openwa -- .openwa
+          rm -rf .openwa
       # Run the scan n8n runs on a submitted version, against the local package, so a
       # rule violation fails CI before publishing instead of after n8n sends the release
       # back. A warning fails it too: see scripts/n8n-scan.mjs. The scanner's toolchain
