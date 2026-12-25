@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.20.0](https://github.com/rmyndharis/OpenWA-n8n/compare/v1.19.0...v1.20.0) (2026-12-25)
+
+
+### Features
+
+* keep optional fields under Additional Fields on node version 3 ([#111](https://github.com/rmyndharis/OpenWA-n8n/issues/111)) ([b04eaae](https://github.com/rmyndharis/OpenWA-n8n/commit/b04eaaec901c7e809c444a03878281c7906b7ab4))
+* support OpenWA 0.42.0 ([#113](https://github.com/rmyndharis/OpenWA-n8n/issues/113)) ([c59e209](https://github.com/rmyndharis/OpenWA-n8n/commit/c59e209d941b2cb2f8f6e3fba4a45cc8b25f9348))
+
+
+### Bug Fixes
+
+* report a webhook created with no event as a missing parameter before the workflow runs ([#111](https://github.com/rmyndharis/OpenWA-n8n/issues/111)) ([b04eaae](https://github.com/rmyndharis/OpenWA-n8n/commit/b04eaaec901c7e809c444a03878281c7906b7ab4))
+
 ## [1.19.0](https://github.com/rmyndharis/OpenWA-n8n/compare/v1.18.0...v1.19.0) (2026-12-23)
 
 
