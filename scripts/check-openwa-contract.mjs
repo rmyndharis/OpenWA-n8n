@@ -6,9 +6,20 @@ import ts from 'typescript';
 const snapshot = JSON.parse(
   await readFile(new URL('../test/fixtures/openwa-0.42.0.json', import.meta.url), 'utf8'),
 );
+// A pin is a release of the gateway: its version and the full commit id of that version's tag. Another repository
+// can carry any tag, a branch or a short id is another commit tomorrow, and CI writes these values into a file it
+// reads line by line.
+try {
+  assert.equal(snapshot.repository, 'rmyndharis/OpenWA', 'the fixture names another repository');
+  assert.match(snapshot.version, /^\d+\.\d+\.\d+$/, 'the fixture names no release version');
+  assert.match(snapshot.commit, /^[0-9a-f]{40}$/, 'the fixture pins no full commit id in lower case');
+} catch (error) {
+  console.error(`The fixture is refused: ${error.message}`);
+  process.exit(1);
+}
 // CI asks which sources to fetch, then passes the directory it fetched them into.
 if (process.argv[2] === '--pinned') {
-  console.log(`repository=${snapshot.repository}\ncommit=${snapshot.commit}`);
+  console.log(`repository=${snapshot.repository}\ntag=v${snapshot.version}\ncommit=${snapshot.commit}`);
   process.exit(0);
 }
 const paths = [
@@ -823,7 +834,9 @@ try {
     },
   };
   assert.deepEqual(actual, snapshot.contract);
-  console.log(`OpenWA ${snapshot.version} contract matches ${snapshot.commit}`);
+  // A directory is read as it is: which commit it holds is for the caller to know.
+  const matched = process.argv[2] ? `the sources in ${process.argv[2]}` : snapshot.commit;
+  console.log(`OpenWA ${snapshot.version} contract matches ${matched}`);
 } catch (error) {
   console.error('OpenWA contract differs from the pinned fixture or could not be verified.');
   console.error(error.message);
