@@ -13,6 +13,10 @@ on:
     branches:
       - main
 
+# Every step reads: the scope is stated here, so it does not follow the repository's default.
+permissions:
+  contents: read
+
 jobs:
   build:
     # 20 is the lowest Node the current n8n 1.x line accepts (20.19) and 24 is what n8n 2.36
@@ -64,12 +68,15 @@ jobs:
       - name: Name the pinned OpenWA sources
         id: openwa
         run: node scripts/check-openwa-contract.mjs --pinned >> "$GITHUB_OUTPUT"
+      # Fetched by the release tag, which only the gateway's repository can move (the script
+      # refuses a fixture that names another one): GitHub serves a commit id under a repository's
+      # name when the commit exists in any fork of it. The whole tree comes with the fetch, which
+      # the action tries again when it fails.
       - uses: actions/checkout@v5
         with:
           repository: ${{ steps.openwa.outputs.repository }}
-          ref: ${{ steps.openwa.outputs.commit }}
+          ref: refs/tags/${{ steps.openwa.outputs.tag }}
           path: .openwa
-          sparse-checkout: src
           persist-credentials: false
       - name: Verify the pinned OpenWA API contract
         env:

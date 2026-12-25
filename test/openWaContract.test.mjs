@@ -1,14 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  readFileSync,
+  mkdtempSync,
+  mkdirSync,
+  symlinkSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
-const snapshot = JSON.parse(
-  readFileSync(new URL('./fixtures/openwa-0.42.0.json', import.meta.url)),
-);
+const fixtureFile = 'openwa-0.42.0.json';
+const snapshot = JSON.parse(readFileSync(new URL(`./fixtures/${fixtureFile}`, import.meta.url)));
 const { properties } = new OpenWa().description;
 
 test('Message List exposes the complete pinned server query contract', () => {
@@ -505,6 +513,7 @@ const downloadStub = `data:text/javascript,${encodeURIComponent(`
   const answers = process.env.CONTRACT_ANSWERS.split(',');
   const calls = new Map();
   globalThis.fetch = async (url) => {
+    if (!url.startsWith(process.env.CONTRACT_SOURCES)) throw new Error('not the pinned sources: ' + url);
     const path = new URL(url).pathname.split('/').slice(4).join('/');
     const call = calls.get(path) ?? 0;
     calls.set(path, call + 1);
@@ -528,7 +537,12 @@ function checkContract(t, change, answers) {
   return spawnSync(process.execPath, answers ? ['--import', downloadStub, script] : [script, dir], {
     cwd: new URL('..', import.meta.url),
     encoding: 'utf8',
-    env: { ...process.env, CONTRACT_DIR: dir, CONTRACT_ANSWERS: answers ?? '' },
+    env: {
+      ...process.env,
+      CONTRACT_DIR: dir,
+      CONTRACT_ANSWERS: answers ?? '',
+      CONTRACT_SOURCES: `https://raw.githubusercontent.com/${snapshot.repository}/${snapshot.commit}/`,
+    },
   });
 }
 
@@ -536,6 +550,9 @@ test('the contract checker accepts a complete source contract', (t) => {
   const result = checkContract(t);
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.includes(snapshot.version), result.stdout);
+  // A directory holds whatever it holds: the line names it, not the pinned commit.
+  assert.match(result.stdout, /matches the sources in /);
+  assert.ok(!result.stdout.includes(snapshot.commit), result.stdout);
 });
 
 for (const [label, answers, refusal] of [
@@ -560,8 +577,49 @@ test('the contract checker names the sources it pins, for a runner to fetch', ()
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, `repository=${snapshot.repository}\ncommit=${snapshot.commit}\n`);
+  assert.equal(
+    result.stdout,
+    `repository=${snapshot.repository}\ntag=v${snapshot.version}\ncommit=${snapshot.commit}\n`,
+  );
 });
+
+// The script reads the fixture beside itself, so what it does with another one is shown on a copy of both.
+function pinnedWith(t, change) {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'openwa-pin-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'scripts'));
+  mkdirSync(join(dir, 'test', 'fixtures'), { recursive: true });
+  const script = join('scripts', 'check-openwa-contract.mjs');
+  copyFileSync(join(root, script), join(dir, script));
+  writeFileSync(join(dir, 'test', 'fixtures', fixtureFile), JSON.stringify({ ...snapshot, ...change }));
+  symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'junction');
+  return spawnSync(process.execPath, [script, '--pinned'], { cwd: dir, encoding: 'utf8' });
+}
+
+test('the contract checker names the pin of a copied fixture', (t) => {
+  const result = pinnedWith(t, {});
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.split('\n').length, 4);
+});
+
+for (const [label, change] of [
+  ['another repository', { repository: 'someone-else/OpenWA' }],
+  ['a repository that spans two lines', { repository: `${snapshot.repository}\ncommit=x` }],
+  ['a branch for a commit', { commit: 'main' }],
+  ['a short commit id', { commit: snapshot.commit.slice(0, 7) }],
+  ['a commit id in upper case', { commit: snapshot.commit.toUpperCase() }],
+  ['a commit that spans two lines', { commit: `${snapshot.commit}\nrepository=someone-else/OpenWA` }],
+  ['a branch for a version', { version: 'main' }],
+  ['a version that spans two lines', { version: `${snapshot.version}\ntag=v9.9.9` }],
+]) {
+  test(`the contract checker refuses a fixture that pins ${label}`, (t) => {
+    const result = pinnedWith(t, change);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /^The fixture is refused: the fixture /);
+  });
+}
 
 test('OpenWA 0.33.0 exposes every supported API key blocklist option', () => {
   const fields = properties.find((p) => p.name === 'keyFields');
