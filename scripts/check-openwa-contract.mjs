@@ -455,7 +455,16 @@ try {
         text = await readFile(join(process.argv[2], path), 'utf8');
       } else {
         const url = `https://raw.githubusercontent.com/${snapshot.repository}/${snapshot.commit}/${path}`;
-        const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
+        // GitHub answers a download with a stray 5xx or 429 now and then. Any other refusal is final.
+        let response;
+        for (let attempt = 1; ; attempt++) {
+          response = await fetch(url, { signal: AbortSignal.timeout(30000) }).catch((error) => {
+            if (attempt === 3) throw new Error(`${path}: ${error.message}`);
+          });
+          const again = !response || response.status >= 500 || response.status === 429;
+          if (!again || attempt === 3) break;
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+        }
         if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
         text = await response.text();
       }
