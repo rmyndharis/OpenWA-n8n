@@ -1,6 +1,6 @@
 {
-  "version": "0.42.0",
-  "commit": "e16fa522ed5bd6920e995140adaa9d5a276cab1d",
+  "version": "0.42.1",
+  "commit": "7734914c5005ed826c6e04c3030612d20cef1ad6",
   "repository": "rmyndharis/OpenWA",
   "contract": {
     "webhookEvents": [
@@ -84,6 +84,7 @@
       "fields": { "sessionId": "string", "apiKeyId": "string", "idempotencyKey": "string" }
     },
     "messageWriteRoles": {
+      ":chatId/:messageId/media": "ApiKeyRole.OPERATOR",
       "batch/:batchId/cancel": "ApiKeyRole.OPERATOR",
       "click-button": "ApiKeyRole.OPERATOR",
       "delete": "ApiKeyRole.OPERATOR",

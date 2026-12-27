@@ -858,7 +858,7 @@ class OpenWa {
                     displayOptions: {
                         show: { resource: ['message'], operation: ['sendText', 'reply', 'edit'] },
                     },
-                    description: 'The text message to send. For Edit, this replaces the existing message body or media caption (messages not sent by this session or carrying no text or caption, such as locations, stickers, polls, contact cards, or audio, are refused with 403).',
+                    description: 'The text message to send. For Edit, this replaces the existing message body or media caption (messages not sent by this session or that can hold no text or caption, such as locations, stickers, polls, contact cards, or audio, are refused with 403, and on whatsapp-web.js so is a file sent without a caption).',
                 },
                 // Send Image fields
                 {
