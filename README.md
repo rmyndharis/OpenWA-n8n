@@ -701,7 +701,7 @@ The Trigger listens on a URL n8n builds from the workflow, `<n8n webhook URL>/<w
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.42.1**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `7734914c5005ed826c6e04c3030612d20cef1ad6`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.42.1**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `3128cdf9a150fbd8fdc9b46453fee3d535b569b0`.
 
 ### OpenWA 0.42.1 behavior
 
