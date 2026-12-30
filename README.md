@@ -447,7 +447,7 @@ Expand a resource to see what it offers. Operations that exist on one engine onl
 
 - **Clearing is a switch.** Where an empty field means something of its own on versions 1 and 2, version 3 asks for that meaning by name and the field itself must hold a value: **Remove Reaction** (Message > React), **Clear Vote** (Message > Vote Poll), **Clear Description** (Group > Update Description), **Clear Member Label** (Group > Set Member Label), **All Pending Requests** (Group > Approve and Reject Membership Requests), **Unmute** (Chat > Mute) and **Clear Status** (Profile > Set Status). Session > Update Proxy works this way on every version, through **Clear Proxy**; on version 3 its Proxy URL is a required field like the others. A switch set from an expression takes true or false, as a boolean or as text, and the node refuses any other result instead of guessing. n8n keeps the field on screen for such a switch, and it then needs a value or an expression of its own.
 - **Message > Send Template** names the template one way, **By ID** or **By Name**, and takes its variables as rows of name and value. **Specify Variables > Using JSON** keeps the JSON object.
-- **Session > Create** takes the session settings as the typed **Config Fields** of Update Config in place of a JSON object, so it sets the five settings the server reads and nothing else.
+- **Session > Create** takes the session settings as the typed **Config Fields** of Update Config in place of a JSON object, so it sets the seven settings the server reads and nothing else.
 - **Webhook > Create** keeps Webhook Secret, and **Automation Rule > Create** keeps Conditions, among their **Additional Fields**.
 - **Message > Send Document** without a Filename takes the name from the URL or the binary file and falls back to `document.pdf`. Versions 1 and 2 prefill `document.pdf`.
 - **A required field left empty** is reported by n8n before the workflow runs, and n8n 2 does not publish a workflow that has one. On version 3 that covers the fields above. On every version it covers **Webhook > Create** with no event selected, which the node refused at run time before.
@@ -540,8 +540,10 @@ Media (`image`, `video`, `audio`, `document`) uses `url` or `base64` (add `mimet
 | `reconnectBaseDelay` | 1000-300000 milliseconds | the next Start |
 | `linkPreview` (server ≥ 0.30.3) | boolean, or null for the engine default | the next Send Text or Send Template that sets neither Link Preview nor a custom preview |
 | `quietHours` (server ≥ 0.41.3) | `{ "start": 22, "end": 7, "timeZone": "Asia/Jakarta" }` in whole hours 0-23, false for none, or null for the server's `SEND_QUIET_HOURS` | the next send |
+| `minGapMs` (server ≥ 0.43.0) | 0-3600000 milliseconds between two sends, 0 for none, or null for the server's `SEND_PACING_MIN_GAP_MS` | the next send |
+| `maxPerHour` (server ≥ 0.43.0) | 0-10000 sends in any 60 minutes, 0 for none, or null for the server's `SEND_PACING_MAX_PER_HOUR` | the next send |
 
-Update Config offers `linkPreview` as Link Preview: Engine Default sends null, Generate a Preview sends true, and No Preview sends false. It offers `quietHours` as Quiet Hours: Follow the Server sends null, None sends false, and Set Hours sends the hours, with Time Zone left out when it is empty. A server older than the key refuses the field with `400`; in the Session Config JSON of Create, it stores the key and ignores it.
+Update Config offers `linkPreview` as Link Preview: Engine Default sends null, Generate a Preview sends true, and No Preview sends false. It offers `quietHours` as Quiet Hours: Follow the Server sends null, None sends false, and Set Hours sends the hours, with Time Zone left out when it is empty. It offers `minGapMs` as Minimum Gap and `maxPerHour` as Max Sends per Hour, where -1 sends null. A server older than the key refuses the field with `400`; in the Session Config JSON of Create, it stores the key and ignores it.
 
 **Session Start Relink (v0.39.0).** In multi-replica HA deployments (`MAIN_DATABASE_TYPE=postgres` with `NODE_URL` and per-pod auth volumes), **Session > Start** refuses with `409 Conflict` (`code: SESSION_CREDENTIALS_ON_OTHER_NODE`, or `code: SESSION_CREDENTIALS_SUPERSEDED` on server ≥ 0.40.0 when local credentials are from an earlier pairing) when the session's active credentials belong to another node. Enable **Relink** on **Session > Start** to send `?relink=true`, clearing prior node affinity once initialization succeeds and starting fresh QR pairing on the answering pod. When **Relink** is off, `relink` is omitted so older servers see the unchanged request.
 
@@ -557,8 +559,8 @@ Update Config offers `linkPreview` as Link Preview: Engine Default sends null, G
 Several operations exist on one engine only. The node says so on the field or resource wherever it can, rather than leaving a `501` to explain itself.
 
 - **Baileys only:** Catalog, Send Album, Send Product, Click Button, the Custom Link Preview of Send Text, Presence > Subscribe, Call > Reject, Group > Set Member Label, Channel > Subscribe, Demote Admin and Transfer Ownership, and the label edits (Create or Update, and Delete).
-- **whatsapp-web.js only:** Vote Poll, Message > Get History, Get Reactions and Get Receipts, the Channel listing, Channel > Get Messages, and the label reads.
-- **Both engines:** Label > Add to Chat and Remove From Chat, and Group > Create (on whatsapp-web.js from server 0.34.1; it fails there on older servers).
+- **whatsapp-web.js only:** Message > Get History, Get Reactions and Get Receipts, the Channel listing, Channel > Get Messages, and the label reads.
+- **Both engines:** Message > Vote Poll (on Baileys from server 0.43.0, and not for a poll in a channel), Label > Add to Chat and Remove From Chat, and Group > Create (on whatsapp-web.js from server 0.34.1; it fails there on older servers).
 
 ### Observability, System and scope
 
@@ -701,7 +703,14 @@ The Trigger listens on a URL n8n builds from the workflow, `<n8n webhook URL>/<w
 
 ### Requirements
 
-The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.42.1**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `3128cdf9a150fbd8fdc9b46453fee3d535b569b0`.
+The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or later, which ships with n8n 1.85.0 or later); with an older copy they fail to load. Requires an OpenWA server **≥ 0.16.0** for the base operations. The current contract target is **OpenWA v0.43.0**; newer operations, fields and events have their own floors below. CI verifies the contract fixture against source pinned to release commit `07bb1d3ff128b58a0329aa6c81de58e1db34c4e4`.
+
+### OpenWA 0.43.0 behavior
+
+- **Votes on Baileys (server ≥ 0.43.0):** **Message > Vote Poll** works on Baileys in one-to-one chats and groups. A poll in a channel answers `501` there, as every poll did on an older server. On both engines a vote on a poll that has ended, in a chat or a group, fails the item with `400`.
+- **Unread counts on Baileys (server ≥ 0.43.0):** `unreadCount` in **Chat > List** is the number of messages received since the chat was last read, here or on the phone, and it survives a restart of the server. An older server gave the count of the last batch, mostly `1`: a workflow that adds up the values it sees has to take the last one.
+- **A minimum gap and an hourly cap (server ≥ 0.43.0):** a server, or a session, can set the least time between two sends (`minGapMs`) and the most sends in any 60 minutes (`maxPerHour`). A send that does not fit fails with `429` (`code: SEND_PACING_LIMITED`, `reason: min_gap` or `hourly_cap`) and the wait in `retryAfterSeconds`; **Message > Send Bulk** waits for its turn instead. Set them per session with **Session > Update Config** (**Minimum Gap** and **Max Sends per Hour**), or for all sessions with the server's `SEND_PACING_MIN_GAP_MS` and `SEND_PACING_MAX_PER_HOUR`.
+- **Group updates on Baileys (server ≥ 0.43.0):** `group.update` also starts a workflow, with empty `data.changes`, when WhatsApp suspends a group or releases it, and when the reports to its admins are switched on or off.
 
 ### OpenWA 0.42.1 behavior
 
@@ -752,7 +761,7 @@ The nodes need an `n8n-workflow` that exports `NodeConnectionTypes` (1.83.0 or l
 ### OpenWA 0.41.3 behavior
 
 - **Quiet hours (server ≥ 0.41.3):** inside a session's quiet hours the server refuses every send (**Message > Edit**, **Send Product** and the Status posts included), **Group > Create** and **Group > Add Participants** with `429` (`code: SEND_PACING_LIMITED`, `reason: quiet_hours`). Set them per session with **Session > Update Config**, or for all sessions with the server's `SEND_QUIET_HOURS`. Nothing is sent or queued, and Retry On Fail does not wait long enough to outlast the window: send again after it ends, which the error's own text names, for example `Sends are paused during quiet hours (22:00-7:00 Asia/Jakarta)`. **Send Bulk** is refused whole inside the window, and a batch that runs into it fails its remaining messages.
-- **Pacing refusals name their rule (server ≥ 0.41.3):** the `reason` of a `SEND_PACING_LIMITED` refusal is `daily_cap`, `cold_daily_cap`, `breaker_open` or `quiet_hours`. **Message > Get Batch Status** keeps it in `results[].error`, with `retryAfterSeconds`.
+- **Pacing refusals name their rule (server ≥ 0.41.3):** the `reason` of a `SEND_PACING_LIMITED` refusal is `daily_cap`, `cold_daily_cap`, `breaker_open` or `quiet_hours`, and since server 0.43.0 also `min_gap` or `hourly_cap`. **Message > Get Batch Status** keeps it in `results[].error`, with `retryAfterSeconds`.
 - **`hdCopyOf` on both engines (server ≥ 0.41.3):** whatsapp-web.js sets it too, it also marks a copy in another encoding or in the original quality, and **Message > Get History** items carry it.
 - **More Baileys messages arrive as what they hold (server ≥ 0.41.3):** spoiler, group mention, question and bot messages, animated stickers, polls of the newest kind and scheduled channel posts carry their own `type` instead of `unknown`, a scheduled message arrives at its scheduled time, and notices that hold no message (a group call beside `call.received`, a chat's sharing setting, an option added to a poll) no longer start a workflow.
 - On Baileys, **Message > React** on a channel post waits for WhatsApp's acknowledgement and answers `403` when it is refused and `503` when it is not confirmed. **Message > Forward** answers `400` instead of `500` for a message the server holds no readable content of.
@@ -839,7 +848,7 @@ These operations return `404` on servers predating their route.
 
 ### Event floors
 
-The event catalog includes all 27 events of v0.42.1, and the Availability column of the [events table](#events) lists the server floor of each.
+The event catalog includes all 27 events of v0.43.0, and the Availability column of the [events table](#events) lists the server floor of each.
 
 - Subscribing to an event an older server does not recognize fails registration with `400`.
 - The default subscription stays `message.received`, and a subscription to `*` does not include `message.receipt`.
@@ -851,6 +860,7 @@ A few **optional fields** need a server newer than the badge. They are opt-in, s
 
 | Field | Where | Needs |
 | ----- | ----- | ----- |
+| **Minimum Gap / Max Sends per Hour (Config Fields)** | Session > Update Config | server ≥ 0.43.0 |
 | **Quiet Hours (Config Fields)** | Session > Update Config | server ≥ 0.41.3 |
 | **Idempotency Key** | Status > Send Text, Image, Video, Voice | server ≥ 0.40.0 |
 | **Idempotency Key** | Group > Create | server ≥ 0.40.0 |

@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { OpenWa } from '../dist/nodes/OpenWa/OpenWa.node.js';
 
-const fixtureFile = 'openwa-0.42.1.json';
+const fixtureFile = 'openwa-0.43.0.json';
 const snapshot = JSON.parse(readFileSync(new URL(`./fixtures/${fixtureFile}`, import.meta.url)));
 const { properties } = new OpenWa().description;
 
@@ -170,6 +170,17 @@ test('OpenWA 0.41.3 session quiet hours are one Update Config field that starts 
     ],
   );
   assert.deepEqual(values[0].options.map((o) => o.value), ['server', 'none', 'window']);
+});
+
+test('OpenWA 0.43.0 session send limits are Update Config fields that start as a reset', () => {
+  const { options } = properties.find((p) => p.name === 'sessionConfigFields');
+  for (const [name, maxValue] of [['minGapMs', 3600000], ['maxPerHour', 10000]]) {
+    const field = options.find((o) => o.name === name);
+    assert.equal(field.type, 'number');
+    assert.deepEqual(field.typeOptions, { minValue: -1, maxValue });
+    assert.equal(field.default, -1);
+    assert.match(field.description, /Requires OpenWA 0\.43\.0/);
+  }
 });
 
 test('OpenWA 0.39.0 Session Start exposes the Relink boolean toggle', () => {
@@ -434,7 +445,7 @@ function upstreamSources() {
         getContactLid(@Param('sessionId') sessionId: string, @Param('number') number: string) {}
       }`,
     'src/modules/session/dto/recognised-session-config.validator.ts': `
-      const RECOGNISED_KEYS = ['autoRejectCalls', 'maxReconnectAttempts', 'reconnectBaseDelay', 'linkPreview', 'quietHours'] as const;
+      const RECOGNISED_KEYS = ['autoRejectCalls', 'maxReconnectAttempts', 'reconnectBaseDelay', 'linkPreview', 'quietHours', 'minGapMs', 'maxPerHour'] as const;
       export const MAX_SESSION_CONFIG_BYTES = 16 * 1024;`,
     'src/modules/message/dto/bulk-message.dto.ts': `
       export const BULK_MESSAGES_MAX = 100;
@@ -653,9 +664,13 @@ test('the pre-existing contract is preserved from OpenWA 0.33.0', () => {
       );
       continue;
     }
-    // OpenWA 0.41.3 adds the quietHours session config key.
+    // OpenWA 0.41.3 adds the quietHours session config key, and 0.43.0 minGapMs and maxPerHour.
     if (name === 'sessionConfigKeys') {
-      assert.deepEqual(snapshot.contract.sessionConfigKeys, [...value, 'quietHours'].sort(), name);
+      assert.deepEqual(
+        snapshot.contract.sessionConfigKeys,
+        [...value, 'quietHours', 'minGapMs', 'maxPerHour'].sort(),
+        name,
+      );
       continue;
     }
     // OpenWA 0.38.0 adds @NoNulCharacter() to the string filter parameters of SearchQueryDto.
@@ -775,7 +790,7 @@ for (const [label, file, before, after] of [
   ['message receipts path', 'src/modules/message/message.controller.ts', ':chatId/:messageId/receipts', ':chatId/:messageId/acks'],
   ['message receipts chat scope', 'src/modules/message/message.controller.ts', "@ChatScoped('fenced') @Get(':chatId/:messageId/receipts')", "@Get(':chatId/:messageId/receipts')"],
   ['message receipts params', 'src/modules/message/message.controller.ts', "@Param('messageId')", "@Param('id')"],
-  ['session config key list', 'src/modules/session/dto/recognised-session-config.validator.ts', "'linkPreview', 'quietHours'", "'linkPreview'"],
+  ['session config key list', 'src/modules/session/dto/recognised-session-config.validator.ts', "'linkPreview', 'quietHours', 'minGapMs'", "'linkPreview', 'quietHours'"],
   ['session config extra key', 'src/modules/session/dto/recognised-session-config.validator.ts', "'quietHours'", "'quietHours', 'proxyUrl'"],
   ['chat summary phone field', 'src/modules/session/dto/chat-summary.dto.ts', 'phone?: string;', ''],
   ['chat summary phone optionality', 'src/modules/session/dto/chat-summary.dto.ts', 'phone?: string;', 'phone!: string;'],

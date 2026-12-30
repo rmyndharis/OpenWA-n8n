@@ -6166,7 +6166,7 @@ for (const typeVersion of [1, 2]) {
   });
 }
 
-for (const field of ['autoRejectCalls', 'linkPreview', 'maxReconnectAttempts', 'quietHours', 'reconnectBaseDelay']) {
+for (const field of ['autoRejectCalls', 'linkPreview', 'maxPerHour', 'maxReconnectAttempts', 'minGapMs', 'quietHours', 'reconnectBaseDelay']) {
   for (const value of [undefined, null]) {
     test(`session/updateConfig refuses ${field} with no value (${value}) instead of dropping or resetting it`, async () => {
       const ctx = makeCtx({ params: { resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { autoRejectCalls: true, [field]: value } } });
@@ -6181,6 +6181,23 @@ for (const [cap, expected] of [[-1, null], [0, 0], [20, 20], ['5', 5]]) {
     const { ctx } = await run({ resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { maxReconnectAttempts: cap } });
     assert.deepEqual(singleCall(ctx).options.body, { maxReconnectAttempts: expected });
   });
+}
+
+// -1 follows the server's own limit, and 0 is none whatever the server sets.
+for (const [key, max] of [['minGapMs', 3600000], ['maxPerHour', 10000]]) {
+  for (const [value, expected] of [[-1, null], [0, 0], [max, max], ['60', 60]]) {
+    test(`session/updateConfig sends ${key} ${JSON.stringify(value)} as ${expected}`, async () => {
+      const { ctx } = await run({ resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { [key]: value } });
+      assert.deepEqual(singleCall(ctx).options.body, { [key]: expected });
+    });
+  }
+  for (const bad of [-2, max + 1, 1.5, '', 'abc']) {
+    test(`session/updateConfig refuses ${key} ${JSON.stringify(bad)} before sending`, async () => {
+      const ctx = makeCtx({ params: { resource: 'session', operation: 'updateConfig', sessionId: 'abc-123', sessionConfigFields: { [key]: bad } } });
+      await assert.rejects(() => new OpenWa().execute.call(ctx), new RegExp(`must be an integer between -1 and ${max}`));
+      assert.equal(ctx.calls.length, 0);
+    });
+  }
 }
 
 // n8n hands a boolean from an expression over as itself, and one from a template, a sheet or a variable as text.
