@@ -54,30 +54,40 @@ function sessionConfigBody(itemIndex, remedy) {
     (0, params_1.assertFieldsResolved)(this, fields, {
         autoRejectCalls: 'Auto Reject Calls',
         linkPreview: 'Link Preview',
+        maxPerHour: 'Max Sends per Hour',
         maxReconnectAttempts: 'Max Reconnect Attempts',
+        minGapMs: 'Minimum Gap',
         quietHours: 'Quiet Hours',
         reconnectBaseDelay: 'Reconnect Base Delay',
     }, remedy, itemIndex);
     const body = {};
-    // The unlimited case needs a sentinel because no in-range number expresses it.
+    // -1 is the node's word for the null that resets a key: unlimited reconnects, or the server's own
+    // limit of sends. No in-range number expresses it, and 0 is a real value of each.
+    // Coerced first because the server's own DTO takes a numeric string, and because
+    // comparing a raw string against 0 below would read Number('') and Number(null)
+    // as the real value 0 rather than as missing input.
+    const resettable = (value, label, max) => {
+        const text = (0, params_1.asText)(value, label);
+        const parsed = text === '' ? Number.NaN : Number(text);
+        if (!Number.isInteger(parsed) || parsed < -1 || parsed > max) {
+            throw new n8n_workflow_1.NodeOperationError(this.getNode(), `${label} must be an integer between -1 and ${max}`, { itemIndex });
+        }
+        return parsed === -1 ? null : parsed;
+    };
     if (fields.autoRejectCalls !== undefined) {
         body.autoRejectCalls = fields.autoRejectCalls;
     }
     if (fields.linkPreview !== undefined) {
         body.linkPreview = (0, params_1.readLinkPreview)(this, fields.linkPreview, itemIndex);
     }
+    if (fields.maxPerHour !== undefined) {
+        body.maxPerHour = resettable(fields.maxPerHour, 'Max Sends per Hour', 10000);
+    }
     if (fields.maxReconnectAttempts !== undefined) {
-        // -1 is the node's "back to unlimited" sentinel; the server spells that null,
-        // and no in-range number expresses it. 0 is a real value meaning never reconnect.
-        // Coerced first because the server's own DTO takes a numeric string, and
-        // because comparing a raw string against 0 below would read Number('') and
-        // Number(null) as the real value 0 rather than as missing input.
-        const text = (0, params_1.asText)(fields.maxReconnectAttempts, 'Max Reconnect Attempts');
-        const cap = text === '' ? Number.NaN : Number(text);
-        if (!Number.isInteger(cap) || cap < -1 || cap > 20) {
-            throw new n8n_workflow_1.NodeOperationError(this.getNode(), 'Max Reconnect Attempts must be an integer between -1 and 20', { itemIndex });
-        }
-        body.maxReconnectAttempts = cap === -1 ? null : cap;
+        body.maxReconnectAttempts = resettable(fields.maxReconnectAttempts, 'Max Reconnect Attempts', 20);
+    }
+    if (fields.minGapMs !== undefined) {
+        body.minGapMs = resettable(fields.minGapMs, 'Minimum Gap', 3600000);
     }
     if (fields.quietHours !== undefined) {
         body.quietHours = quietHoursSetting.call(this, fields.quietHours.settings ?? {}, itemIndex);

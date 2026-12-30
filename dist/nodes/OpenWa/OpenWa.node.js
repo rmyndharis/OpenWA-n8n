@@ -227,6 +227,22 @@ const SESSION_CONFIG_OPTIONS = [
         description: 'How many consecutive reconnects the gateway attempts. Use -1 for unlimited, which is the default and the only way back to it once a cap is set. When the cap runs out the session stops in Failed until it is started by hand, and 0 means no gateway reconnect at all. On whatsapp-web.js that covers every reconnect; on Baileys only the one after a logged-out close, since the engine retries a transient drop itself with no cap. Applies from the next Start, not to a reconnect already under way.',
     },
     {
+        displayName: 'Max Sends per Hour',
+        name: 'maxPerHour',
+        type: 'number',
+        typeOptions: { minValue: -1, maxValue: 10000 },
+        default: -1,
+        description: "The most sends of this session in any 60 minutes (up to 10000). Use -1 to follow the server's SEND_PACING_MAX_PER_HOUR, which is the default, and 0 for no cap even when the server sets one. One send more is refused with 429 (code SEND_PACING_LIMITED, reason hourly_cap), and a Send Bulk waits for its turn. Applies from the next send. Requires OpenWA 0.43.0 or later: an older server refuses the field with 400.",
+    },
+    {
+        displayName: 'Minimum Gap (Ms)',
+        name: 'minGapMs',
+        type: 'number',
+        typeOptions: { minValue: -1, maxValue: 3600000 },
+        default: -1,
+        description: "The least time between two sends of this session, in milliseconds (up to 3600000, an hour). Use -1 to follow the server's SEND_PACING_MIN_GAP_MS, which is the default, and 0 for no gap even when the server sets one. A send that comes sooner is refused with 429 (code SEND_PACING_LIMITED, reason min_gap), and a Send Bulk waits for the gap. Applies from the next send. Requires OpenWA 0.43.0 or later: an older server refuses the field with 400.",
+    },
+    {
         displayName: 'Quiet Hours',
         name: 'quietHours',
         type: 'fixedCollection',
@@ -1410,7 +1426,7 @@ class OpenWa {
                             operation: ['votePoll'],
                         },
                     },
-                    description: "Whether to withdraw this account's vote instead of selecting options. whatsapp-web.js only: Baileys answers 501.",
+                    description: "Whether to withdraw this account's vote instead of selecting options. On Baileys it needs OpenWA 0.43.0 or later.",
                 },
                 {
                     displayName: 'Selected Options',

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 
 const snapshot = JSON.parse(
-  await readFile(new URL('../test/fixtures/openwa-0.42.1.json', import.meta.url), 'utf8'),
+  await readFile(new URL('../test/fixtures/openwa-0.43.0.json', import.meta.url), 'utf8'),
 );
 // A pin is a release of the gateway: its version and the full commit id of that version's tag. Another repository
 // can carry any tag, a branch or a short id is another commit tomorrow, and CI writes these values into a file it
